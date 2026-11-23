@@ -1,0 +1,479 @@
+package ai.cyberguard.mobile.data
+
+import android.content.Context
+import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import ai.cyberguard.mobile.security.AuditEventFactory
+import kotlinx.coroutines.flow.Flow
+
+enum class AssetStatus { REACHABLE, NOT_OBSERVED, UNKNOWN }
+enum class FindingType { NEW_DEVICE, MISSING_DEVICE, REAPPEARED_DEVICE, SERVICE_CHANGE, SECURITY_ALERT, SENSOR_FAILURE }
+enum class FindingSeverity { INFO, LOW, MEDIUM, HIGH, CRITICAL }
+enum class DiscoveryStatus { RUNNING, COMPLETED, FAILED, CANCELLED }
+enum class IncidentStatus { NEW, INVESTIGATING, RESOLVED, FALSE_POSITIVE }
+enum class AnalystResponseOrigin { DETERMINISTIC, ANTARES_LOCAL, FALLBACK }
+enum class AssetChangeCategory { NEW_OBSERVATION, SERVICE_OBSERVED, SERVICE_NOT_OBSERVED, ENDPOINT_NOT_OBSERVED, ENDPOINT_REOBSERVED, BASELINE_CREATED }
+enum class AttestationAnswer { YES, NO, UNKNOWN, NOT_APPLICABLE }
+enum class AuditEventCategory { DISCOVERY_STARTED, DISCOVERY_COMPLETED, DISCOVERY_FAILED, DISCOVERY_CANCELLED, ENDPOINT_NEWLY_OBSERVED, ENDPOINT_NOT_OBSERVED, SERVICE_OBSERVED, SERVICE_NOT_OBSERVED, FINDING_CREATED, INCIDENT_STATUS_CHANGED, IDS_EVENT_IMPORTED, ALERT_CREATED, ALERT_ACKNOWLEDGED, DEVICE_TRUST_CHANGED, DEVICE_MARKED_TRUSTED, DEVICE_MARKED_UNRECOGNISED, DEVICE_RENAMED, SCOPE_APPROVED, REPORT_EXPORTED }
+enum class AuditSeverity { INFO, LOW, MEDIUM, HIGH, CRITICAL }
+enum class AuditActorType { SYSTEM, OPERATOR_LOCAL, SENSOR, IMPORTED_SOURCE }
+enum class AuditOutcome { SUCCESS, FAILURE, UNKNOWN }
+enum class AuditEvidenceQuality { OBSERVED, REPORTED, INFERRED, DECLARED }
+/** Result of a state transition paired with an append-only audit record. */
+enum class AuditedMutationResult { APPLIED, NO_CHANGE, MISSING }
+enum class SmartAlertCategory { NEW_ENDPOINT, ENDPOINT_NOT_OBSERVED, SERVICE_CHANGE, MONITORING_FAILURE, HIGH_SEVERITY_IDS_EVENT, REVIEW_REQUIRED }
+enum class SmartAlertSeverity { INFO, WARNING, HIGH }
+
+@Entity(tableName = "assets", indices = [Index(value = ["ipAddress"], unique = true)])
+data class AssetEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val ipAddress: String, val hostname: String? = null, val macAddress: String? = null,
+    val classification: String? = null, val firstSeen: Long, val lastSeen: Long,
+    val status: AssetStatus, val services: String = "", val userName: String? = null,
+    val trusted: Boolean = false, val discoveryMethod: String, val confidence: Int = 0,
+    val missingObservations: Int = 0,
+    val lastDiscoveryScope: String = ""
+)
+
+@Entity(tableName = "discovery_sessions", indices = [Index("startedAt"), Index("scope")])
+data class DiscoverySessionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val scope: String, val startedAt: Long, val completedAt: Long? = null,
+    val status: DiscoveryStatus = DiscoveryStatus.RUNNING, val checkedHosts: Int = 0,
+    val reachableHosts: Int = 0, val newAssets: Int = 0, val serviceChanges: Int = 0,
+    val missingCandidates: Int = 0, val error: String? = null,
+    val limitations: String = "Bounded TCP reachability only; no passive LAN visibility or identity proof.",
+    val scanPolicy: String = "", val observationsComplete: Boolean = false,
+    val discoveryMethod: String = "",
+    val candidateAddresses: Int = 0, val hostsActuallyChecked: Int = 0,
+    val attemptedTcpProbes: Int = 0, val positiveTcpObservations: Int = 0,
+    val skippedTcpProbes: Int = 0
+)
+
+@Entity(
+    tableName = "discovery_observations",
+    indices = [Index("sessionId"), Index(value = ["sessionId", "ipAddress", "port"], unique = true)]
+)
+data class DiscoveryObservationEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sessionId: Long,
+    val ipAddress: String,
+    val port: Int,
+    val positivelyObserved: Boolean,
+    val attempted: Boolean,
+    val observedAt: Long,
+    val errorCategory: String? = null
+)
+
+@Entity(
+    tableName = "asset_changes",
+    indices = [
+        Index("currentSessionId"),
+        Index("detectedAt"),
+        Index(value = ["currentSessionId", "baselineSessionId", "ipAddress", "port", "category"], unique = true)
+    ]
+)
+data class AssetChangeEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val currentSessionId: Long,
+    /** 0 denotes baseline creation with no prior comparable session. */
+    val baselineSessionId: Long = 0,
+    val ipAddress: String,
+    /** -1 represents an endpoint-level change without a single relevant port. */
+    val port: Int = -1,
+    val category: AssetChangeCategory,
+    val detectedAt: Long,
+    val explanation: String,
+    val acknowledged: Boolean = false
+)
+
+@Entity(tableName = "findings", indices = [Index("createdAt"), Index("type")])
+data class FindingEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0, val type: FindingType,
+    val severity: FindingSeverity, val title: String, val detail: String,
+    val assetIp: String? = null, val evidence: String = "", val createdAt: Long,
+    val resolved: Boolean = false
+)
+
+@Entity(tableName = "security_events", indices = [Index(value = ["dedupeKey"], unique = true), Index("sourceTimestamp"), Index("signatureId")])
+data class SecurityEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0, val dedupeKey: String,
+    val sourceTimestamp: String, val signatureId: String, val signature: String,
+    val severity: FindingSeverity, val sourceIp: String, val destinationIp: String,
+    val sensor: String = "Imported EVE file", val rawReference: String,
+    val eventType: String = "alert", val sourcePort: Int? = null, val destinationPort: Int? = null,
+    val protocol: String = "", val originalPriority: Int = 3
+)
+
+@Entity(tableName = "incidents", indices = [Index("lastSeen"), Index("status")])
+data class IncidentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0, val correlationKey: String,
+    val severity: FindingSeverity, val title: String, val eventCount: Int,
+    val firstSeen: Long, val lastSeen: Long, val evidence: String,
+    val interpretation: String, val confidence: String, val recommendedAction: String,
+    val status: IncidentStatus = IncidentStatus.NEW, val notes: String = ""
+)
+
+@Entity(tableName = "incident_history", indices = [Index("incidentId"), Index("changedAt")])
+data class IncidentHistoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0, val incidentId: Long,
+    val fromStatus: IncidentStatus? = null, val toStatus: IncidentStatus,
+    val note: String = "", val changedAt: Long
+)
+
+@Entity(tableName = "analyst_sessions", indices = [Index("updatedAt"), Index("incidentId")])
+data class AnalystSessionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val incidentId: Long? = null, val title: String = "Security Analyst", val createdAt: Long, val updatedAt: Long
+)
+
+@Entity(tableName = "analyst_messages", indices = [Index("sessionId"), Index("createdAt")])
+data class AnalystMessageEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0, val sessionId: Long,
+    val role: String, val content: String, val evidenceIds: String = "", val createdAt: Long,
+    val origin: AnalystResponseOrigin = AnalystResponseOrigin.DETERMINISTIC
+)
+
+@Entity(
+    tableName = "security_audit_events",
+    indices = [Index(value = ["eventId"], unique = true), Index(value = ["idempotencyKey"], unique = true), Index("eventTime"), Index("category"), Index("assetId")]
+)
+data class SecurityAuditEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val eventId: String,
+    val schemaVersion: Int = 1,
+    val idempotencyKey: String,
+    val category: AuditEventCategory,
+    val severity: AuditSeverity,
+    val eventTime: Long,
+    val recordedAt: Long,
+    val sourceType: String,
+    val sourceRecordId: String? = null,
+    val discoverySessionId: Long? = null,
+    val assetId: Long? = null,
+    val endpointIp: String? = null,
+    val endpointPort: Int? = null,
+    val actorType: AuditActorType,
+    val action: String,
+    val outcome: AuditOutcome,
+    val summary: String,
+    val details: String = "",
+    val correlationId: String? = null,
+    val evidenceReference: String? = null,
+    val evidenceQuality: AuditEvidenceQuality,
+    val previousHash: String? = null,
+    val eventHash: String? = null
+)
+
+@Entity(
+    tableName = "smart_alerts",
+    indices = [Index("createdAt"), Index(value = ["ruleId", "evidenceReference"], unique = true)]
+)
+data class SmartAlertEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val ruleId: String,
+    val category: SmartAlertCategory,
+    val severity: SmartAlertSeverity,
+    val title: String,
+    val detail: String,
+    val evidenceReference: String,
+    val endpointIp: String? = null,
+    val createdAt: Long,
+    val acknowledged: Boolean = false,
+    val notifiedAt: Long? = null
+)
+
+@Entity(tableName = "security_control_attestations")
+data class SecurityControlAttestationEntity(
+    @PrimaryKey val controlId: String,
+    val answer: AttestationAnswer,
+    val recordedAt: Long,
+    val expiresAt: Long?,
+    val note: String = "",
+    val updatedAt: Long
+)
+
+@Entity(tableName = "security_posture_snapshots", indices = [Index("assessedAt")])
+data class SecurityPostureSnapshotEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val assessedAt: Long,
+    val policyVersion: String,
+    val assessedScore: Int?,
+    val coveragePercent: Int,
+    val passCount: Int,
+    val attentionCount: Int,
+    val unknownCount: Int,
+    val staleCount: Int,
+    val categorySummary: String
+)
+
+@Entity(tableName = "telemetry_sources")
+data class TelemetrySourceEntity(
+    @PrimaryKey val id: String = "suricata_https",
+    val endpoint: String = "", val enabled: Boolean = false, val paired: Boolean = false,
+    val lastSuccessAt: Long? = null, val lastError: String? = null, val eventCount: Int = 0
+)
+
+class Converters {
+    @TypeConverter fun fromAssetStatus(value: AssetStatus) = value.name
+    @TypeConverter fun toAssetStatus(value: String) = AssetStatus.valueOf(value)
+    @TypeConverter fun fromFindingType(value: FindingType) = value.name
+    @TypeConverter fun toFindingType(value: String) = FindingType.valueOf(value)
+    @TypeConverter fun fromSeverity(value: FindingSeverity) = value.name
+    @TypeConverter fun toSeverity(value: String) = FindingSeverity.valueOf(value)
+    @TypeConverter fun fromDiscoveryStatus(value: DiscoveryStatus) = value.name
+    @TypeConverter fun toDiscoveryStatus(value: String) = DiscoveryStatus.valueOf(value)
+    @TypeConverter fun fromIncidentStatus(value: IncidentStatus) = value.name
+    @TypeConverter fun toIncidentStatus(value: String) = IncidentStatus.valueOf(value)
+    @TypeConverter fun fromAnalystResponseOrigin(value: AnalystResponseOrigin) = value.name
+    @TypeConverter fun toAnalystResponseOrigin(value: String) = AnalystResponseOrigin.valueOf(value)
+    @TypeConverter fun fromAssetChangeCategory(value: AssetChangeCategory) = value.name
+    @TypeConverter fun toAssetChangeCategory(value: String) = AssetChangeCategory.valueOf(value)
+    @TypeConverter fun fromSmartAlertCategory(value: SmartAlertCategory) = value.name
+    @TypeConverter fun toSmartAlertCategory(value: String) = SmartAlertCategory.valueOf(value)
+    @TypeConverter fun fromSmartAlertSeverity(value: SmartAlertSeverity) = value.name
+    @TypeConverter fun toSmartAlertSeverity(value: String) = SmartAlertSeverity.valueOf(value)
+    @TypeConverter fun fromAuditEventCategory(value: AuditEventCategory) = value.name
+    @TypeConverter fun toAuditEventCategory(value: String) = AuditEventCategory.valueOf(value)
+    @TypeConverter fun fromAuditSeverity(value: AuditSeverity) = value.name
+    @TypeConverter fun toAuditSeverity(value: String) = AuditSeverity.valueOf(value)
+    @TypeConverter fun fromAuditActorType(value: AuditActorType) = value.name
+    @TypeConverter fun toAuditActorType(value: String) = AuditActorType.valueOf(value)
+    @TypeConverter fun fromAuditOutcome(value: AuditOutcome) = value.name
+    @TypeConverter fun toAuditOutcome(value: String) = AuditOutcome.valueOf(value)
+    @TypeConverter fun fromAuditEvidenceQuality(value: AuditEvidenceQuality) = value.name
+    @TypeConverter fun toAuditEvidenceQuality(value: String) = AuditEvidenceQuality.valueOf(value)
+}
+
+@Dao
+interface SecurityDao {
+    @Query("SELECT * FROM assets ORDER BY lastSeen DESC") fun assets(): Flow<List<AssetEntity>>
+    @Query("SELECT * FROM assets") suspend fun assetList(): List<AssetEntity>
+    @Query("SELECT * FROM assets WHERE ipAddress = :ip LIMIT 1") suspend fun asset(ip: String): AssetEntity?
+    @Query("SELECT * FROM assets WHERE id = :id LIMIT 1") suspend fun assetById(id: Long): AssetEntity?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveAsset(asset: AssetEntity): Long
+    @Query("UPDATE assets SET trusted = :trusted, userName = :name WHERE id = :id") suspend fun labelAsset(id: Long, trusted: Boolean, name: String?)
+    @Transaction suspend fun labelAssetWithAudit(id: Long, trusted: Boolean, name: String?, audit: SecurityAuditEventEntity): AuditedMutationResult {
+        val existing = assetById(id) ?: return AuditedMutationResult.MISSING
+        if (existing.trusted == trusted && existing.userName == name) return AuditedMutationResult.NO_CHANGE
+        requireAuditInserted(audit.copy(assetId = id, sourceRecordId = id.toString(), evidenceReference = "asset:" + id, details = "previous=" + existing.trusted + ";new=" + trusted))
+        labelAsset(id, trusted, name)
+        return AuditedMutationResult.APPLIED
+    }
+
+    @Insert suspend fun startSession(session: DiscoverySessionEntity): Long
+    @Update suspend fun updateSession(session: DiscoverySessionEntity)
+    @Query("SELECT * FROM discovery_sessions ORDER BY startedAt DESC") fun sessions(): Flow<List<DiscoverySessionEntity>>
+    @Query("SELECT * FROM discovery_sessions WHERE id = :id LIMIT 1") suspend fun session(id: Long): DiscoverySessionEntity?
+    @Query("SELECT * FROM discovery_sessions ORDER BY startedAt DESC LIMIT :limit") suspend fun sessionList(limit: Int = 50): List<DiscoverySessionEntity>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun addDiscoveryObservations(observations: List<DiscoveryObservationEntity>)
+    @Query("SELECT * FROM discovery_observations WHERE sessionId = :sessionId ORDER BY ipAddress, port") suspend fun discoveryObservations(sessionId: Long): List<DiscoveryObservationEntity>
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addAssetChanges(changes: List<AssetChangeEntity>)
+    @Query("SELECT * FROM asset_changes ORDER BY detectedAt DESC") fun assetChanges(): Flow<List<AssetChangeEntity>>
+    @Query("SELECT * FROM asset_changes WHERE currentSessionId = :sessionId ORDER BY id") suspend fun assetChangesForSession(sessionId: Long): List<AssetChangeEntity>
+    @Query("SELECT * FROM asset_changes ORDER BY detectedAt DESC") suspend fun assetChangeList(): List<AssetChangeEntity>
+    @Query("SELECT * FROM asset_changes WHERE acknowledged = 0 ORDER BY detectedAt DESC") fun unacknowledgedAssetChanges(): Flow<List<AssetChangeEntity>>
+    @Query("UPDATE asset_changes SET acknowledged = 1 WHERE id = :id") suspend fun acknowledgeAssetChange(id: Long)
+
+    @Query("SELECT * FROM findings WHERE resolved = 0 ORDER BY createdAt DESC LIMIT :limit") fun findings(limit: Int = 50): Flow<List<FindingEntity>>
+    @Query("SELECT * FROM findings WHERE resolved = 0 ORDER BY createdAt DESC LIMIT :limit") suspend fun findingList(limit: Int = 100): List<FindingEntity>
+    @Insert suspend fun addFinding(finding: FindingEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addEvent(event: SecurityEventEntity): Long
+    @Transaction suspend fun addAcceptedIdsEventWithAudit(event: SecurityEventEntity, finding: FindingEntity, audit: SecurityAuditEventEntity): Long {
+        val eventId = addEvent(event)
+        if (eventId != -1L) {
+            requireAuditInserted(audit.copy(sourceRecordId = eventId.toString(), evidenceReference = "security_event:" + eventId))
+            addFinding(finding)
+        }
+        return eventId
+    }
+    @Query("SELECT * FROM security_events ORDER BY sourceTimestamp DESC LIMIT :limit") fun events(limit: Int = 200): Flow<List<SecurityEventEntity>>
+    @Query("SELECT * FROM security_events ORDER BY sourceTimestamp DESC LIMIT :limit") suspend fun eventList(limit: Int = 200): List<SecurityEventEntity>
+    @Query("SELECT * FROM security_events WHERE signatureId = :signatureId AND sourceIp = :sourceIp AND destinationIp = :destinationIp ORDER BY sourceTimestamp DESC LIMIT :limit") suspend fun relatedEvents(signatureId: String, sourceIp: String, destinationIp: String, limit: Int = 100): List<SecurityEventEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveIncident(incident: IncidentEntity): Long
+    @Query("SELECT * FROM incidents ORDER BY lastSeen DESC LIMIT :limit") fun incidents(limit: Int = 50): Flow<List<IncidentEntity>>
+    @Query("SELECT * FROM incidents ORDER BY lastSeen DESC LIMIT :limit") suspend fun incidentList(limit: Int = 100): List<IncidentEntity>
+    @Query("SELECT * FROM incidents WHERE id = :id LIMIT 1") suspend fun incident(id: Long): IncidentEntity?
+    @Query("SELECT * FROM incidents WHERE correlationKey = :key AND status IN ('NEW', 'INVESTIGATING') LIMIT 1") suspend fun activeIncident(key: String): IncidentEntity?
+    @Insert suspend fun addIncidentHistory(history: IncidentHistoryEntity)
+    @Transaction suspend fun updateIncidentWithAudit(incidentId: Long, requestedStatus: IncidentStatus, note: String, updatedAt: Long, audit: SecurityAuditEventEntity): AuditedMutationResult {
+        val current = incident(incidentId) ?: return AuditedMutationResult.MISSING
+        if (current.status == requestedStatus) return AuditedMutationResult.NO_CHANGE
+        requireAuditInserted(audit.copy(sourceRecordId = incidentId.toString(), correlationId = current.correlationKey, evidenceReference = "incident:" + incidentId, details = "previous=" + current.status + ";new=" + requestedStatus))
+        saveIncident(current.copy(status = requestedStatus, notes = note.ifBlank { current.notes }, lastSeen = updatedAt))
+        addIncidentHistory(IncidentHistoryEntity(incidentId = incidentId, fromStatus = current.status, toStatus = requestedStatus, note = note, changedAt = updatedAt))
+        return AuditedMutationResult.APPLIED
+    }
+    @Query("SELECT * FROM incident_history WHERE incidentId = :incidentId ORDER BY changedAt DESC") fun incidentHistory(incidentId: Long): Flow<List<IncidentHistoryEntity>>
+    @Query("SELECT * FROM incident_history WHERE incidentId = :incidentId ORDER BY changedAt DESC") suspend fun incidentHistoryNow(incidentId: Long): List<IncidentHistoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveTelemetrySource(source: TelemetrySourceEntity)
+    @Query("SELECT * FROM telemetry_sources WHERE id = 'suricata_https' LIMIT 1") fun telemetrySource(): Flow<TelemetrySourceEntity?>
+    @Query("SELECT * FROM telemetry_sources WHERE id = 'suricata_https' LIMIT 1") suspend fun telemetrySourceNow(): TelemetrySourceEntity?
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addAuditEvent(event: SecurityAuditEventEntity): Long
+    @Query("SELECT * FROM security_audit_events WHERE idempotencyKey = :key LIMIT 1") suspend fun auditEventByIdempotencyKey(key: String): SecurityAuditEventEntity?
+    /**
+     * Appends an event with its hash chain fields filled from the latest stored event.
+     * The chain proves local ordering and later modification of rows, not protection
+     * against a fully compromised device.
+     */
+    @Transaction suspend fun addChainedAuditEvent(event: SecurityAuditEventEntity): Long {
+        val previousHash = lastAuditEvent()?.eventHash
+        return addAuditEvent(event.copy(previousHash = previousHash, eventHash = AuditEventFactory.hash(event, previousHash)))
+    }
+    /** IGNORE means replay only when no state transition is required; otherwise roll back. */
+    @Transaction suspend fun requireAuditInserted(event: SecurityAuditEventEntity) {
+        if (addChainedAuditEvent(event) == -1L) {
+            val existing = auditEventByIdempotencyKey(event.idempotencyKey)
+            throw IllegalStateException(if (existing != null) "Audit command already recorded: " + event.idempotencyKey else "Audit event was not recorded")
+        }
+    }
+    @Query("SELECT * FROM security_audit_events ORDER BY id DESC LIMIT :limit") fun auditEvents(limit: Int = 200): Flow<List<SecurityAuditEventEntity>>
+    @Query("SELECT * FROM security_audit_events WHERE category = :category ORDER BY id DESC LIMIT :limit") fun auditEventsByCategory(category: AuditEventCategory, limit: Int = 200): Flow<List<SecurityAuditEventEntity>>
+    @Query("SELECT * FROM security_audit_events WHERE assetId = :assetId ORDER BY id DESC LIMIT :limit") fun auditEventsForAsset(assetId: Long, limit: Int = 200): Flow<List<SecurityAuditEventEntity>>
+    @Query("SELECT * FROM security_audit_events WHERE discoverySessionId = :sessionId ORDER BY id DESC LIMIT :limit") fun auditEventsForSession(sessionId: Long, limit: Int = 200): Flow<List<SecurityAuditEventEntity>>
+    @Query("SELECT * FROM security_audit_events WHERE correlationId = :correlationId ORDER BY id DESC LIMIT :limit") fun auditEventsForCorrelation(correlationId: String, limit: Int = 200): Flow<List<SecurityAuditEventEntity>>
+    @Query("SELECT * FROM security_audit_events ORDER BY id DESC LIMIT 1") suspend fun lastAuditEvent(): SecurityAuditEventEntity?
+    @Query("SELECT * FROM security_audit_events ORDER BY id") suspend fun auditEventList(): List<SecurityAuditEventEntity>
+    @Query("SELECT COUNT(*) FROM findings") suspend fun allFindingCount(): Int
+    @Query("SELECT * FROM smart_alerts ORDER BY createdAt DESC") fun smartAlerts(): Flow<List<SmartAlertEntity>>
+    @Query("SELECT * FROM smart_alerts ORDER BY createdAt DESC") suspend fun smartAlertsNow(): List<SmartAlertEntity>
+    @Query("SELECT * FROM smart_alerts WHERE id = :id LIMIT 1") suspend fun smartAlert(id: Long): SmartAlertEntity?
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addSmartAlerts(alerts: List<SmartAlertEntity>)
+    @Query("UPDATE smart_alerts SET acknowledged = 1 WHERE id = :id") suspend fun acknowledgeSmartAlert(id: Long)
+    @Transaction suspend fun acknowledgeSmartAlertWithAudit(id: Long, audit: SecurityAuditEventEntity): AuditedMutationResult {
+        val alert = smartAlert(id) ?: return AuditedMutationResult.MISSING
+        if (alert.acknowledged) return AuditedMutationResult.NO_CHANGE
+        requireAuditInserted(audit.copy(sourceRecordId = id.toString(), endpointIp = alert.endpointIp, evidenceReference = "smart_alert:" + id))
+        acknowledgeSmartAlert(id)
+        return AuditedMutationResult.APPLIED
+    }
+    @Query("SELECT * FROM security_control_attestations") suspend fun attestations(): List<SecurityControlAttestationEntity>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveAttestation(attestation: SecurityControlAttestationEntity)
+    @Query("SELECT * FROM security_posture_snapshots ORDER BY assessedAt DESC LIMIT :limit") fun postureSnapshots(limit: Int = 24): Flow<List<SecurityPostureSnapshotEntity>>
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addPostureSnapshot(snapshot: SecurityPostureSnapshotEntity): Long
+    @Query("SELECT * FROM security_posture_snapshots WHERE assessedAt = :assessedAt AND policyVersion = :policyVersion LIMIT 1") suspend fun postureSnapshotAt(assessedAt: Long, policyVersion: String): SecurityPostureSnapshotEntity?
+
+    @Insert suspend fun createAnalystSession(session: AnalystSessionEntity): Long
+    @Query("SELECT * FROM analyst_sessions ORDER BY updatedAt DESC") fun analystSessions(): Flow<List<AnalystSessionEntity>>
+    @Insert suspend fun addAnalystMessage(message: AnalystMessageEntity): Long
+    @Query("SELECT * FROM analyst_messages WHERE sessionId = :sessionId ORDER BY createdAt ASC") fun analystMessages(sessionId: Long): Flow<List<AnalystMessageEntity>>
+    @Query("DELETE FROM analyst_sessions WHERE id = :sessionId") suspend fun deleteAnalystSession(sessionId: Long)
+    @Query("DELETE FROM analyst_messages WHERE sessionId = :sessionId") suspend fun deleteAnalystMessages(sessionId: Long)
+    @Query("UPDATE analyst_sessions SET title = :title, updatedAt = :updatedAt WHERE id = :sessionId") suspend fun renameAnalystSession(sessionId: Long, title: String, updatedAt: Long)
+    @Query("UPDATE analyst_sessions SET updatedAt = :updatedAt WHERE id = :sessionId") suspend fun touchAnalystSession(sessionId: Long, updatedAt: Long)
+
+    @Query("SELECT COUNT(*) FROM assets") suspend fun assetCount(): Int
+    @Query("SELECT COUNT(*) FROM findings WHERE resolved = 0 AND type = 'NEW_DEVICE'") suspend fun newDeviceCount(): Int
+    @Query("SELECT COUNT(*) FROM security_events") suspend fun eventCount(): Int
+    @Query("SELECT MAX(lastSeen) FROM assets") suspend fun lastObservation(): Long?
+}
+
+@Database(entities = [AssetEntity::class, DiscoverySessionEntity::class, DiscoveryObservationEntity::class, AssetChangeEntity::class, FindingEntity::class, SecurityEventEntity::class, IncidentEntity::class, IncidentHistoryEntity::class, AnalystSessionEntity::class, AnalystMessageEntity::class, SecurityAuditEventEntity::class, SmartAlertEntity::class, SecurityControlAttestationEntity::class, SecurityPostureSnapshotEntity::class, TelemetrySourceEntity::class], version = 10, exportSchema = true)
+@TypeConverters(Converters::class)
+abstract class SecurityDatabase : RoomDatabase() {
+    abstract fun securityDao(): SecurityDao
+    companion object {
+        private val migration1To2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE assets ADD COLUMN missingObservations INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE security_events ADD COLUMN eventType TEXT NOT NULL DEFAULT 'alert'")
+                db.execSQL("ALTER TABLE security_events ADD COLUMN sourcePort INTEGER")
+                db.execSQL("ALTER TABLE security_events ADD COLUMN destinationPort INTEGER")
+                db.execSQL("ALTER TABLE security_events ADD COLUMN protocol TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE security_events ADD COLUMN originalPriority INTEGER NOT NULL DEFAULT 3")
+                db.execSQL("ALTER TABLE incidents ADD COLUMN status TEXT NOT NULL DEFAULT 'NEW'")
+                db.execSQL("ALTER TABLE incidents ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_security_events_signatureId ON security_events (signatureId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_incidents_status ON incidents (status)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS discovery_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, scope TEXT NOT NULL, startedAt INTEGER NOT NULL, completedAt INTEGER, status TEXT NOT NULL, checkedHosts INTEGER NOT NULL, reachableHosts INTEGER NOT NULL, newAssets INTEGER NOT NULL, serviceChanges INTEGER NOT NULL, missingCandidates INTEGER NOT NULL, error TEXT, limitations TEXT NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_discovery_sessions_startedAt ON discovery_sessions (startedAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_discovery_sessions_scope ON discovery_sessions (scope)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS incident_history (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, incidentId INTEGER NOT NULL, fromStatus TEXT, toStatus TEXT NOT NULL, note TEXT NOT NULL, changedAt INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_incident_history_incidentId ON incident_history (incidentId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_incident_history_changedAt ON incident_history (changedAt)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS telemetry_sources (id TEXT NOT NULL PRIMARY KEY, endpoint TEXT NOT NULL, enabled INTEGER NOT NULL, paired INTEGER NOT NULL, lastSuccessAt INTEGER, lastError TEXT, eventCount INTEGER NOT NULL)")
+            }
+        }
+        private val migration2To3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE assets ADD COLUMN lastDiscoveryScope TEXT NOT NULL DEFAULT ''")
+            }
+        }
+        private val migration3To4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS analyst_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, incidentId INTEGER, title TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_analyst_sessions_updatedAt ON analyst_sessions (updatedAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_analyst_sessions_incidentId ON analyst_sessions (incidentId)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS analyst_messages (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, sessionId INTEGER NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, evidenceIds TEXT NOT NULL, createdAt INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_analyst_messages_sessionId ON analyst_messages (sessionId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_analyst_messages_createdAt ON analyst_messages (createdAt)")
+            }
+        }
+        internal val migration4To5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Historic messages predate response-origin tracking and remain conservatively deterministic.
+                db.execSQL(
+                    "ALTER TABLE analyst_messages ADD COLUMN origin TEXT NOT NULL DEFAULT 'DETERMINISTIC'"
+                )
+            }
+        }
+        internal val migration5To6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE discovery_sessions ADD COLUMN scanPolicy TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE discovery_sessions ADD COLUMN observationsComplete INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE discovery_sessions ADD COLUMN discoveryMethod TEXT NOT NULL DEFAULT ''")
+                db.execSQL("CREATE TABLE IF NOT EXISTS discovery_observations (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, sessionId INTEGER NOT NULL, ipAddress TEXT NOT NULL, port INTEGER NOT NULL, positivelyObserved INTEGER NOT NULL, attempted INTEGER NOT NULL, observedAt INTEGER NOT NULL, errorCategory TEXT)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_discovery_observations_sessionId ON discovery_observations (sessionId)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_discovery_observations_sessionId_ipAddress_port ON discovery_observations (sessionId, ipAddress, port)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS asset_changes (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, currentSessionId INTEGER NOT NULL, baselineSessionId INTEGER NOT NULL, ipAddress TEXT NOT NULL, port INTEGER NOT NULL, category TEXT NOT NULL, detectedAt INTEGER NOT NULL, explanation TEXT NOT NULL, acknowledged INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_asset_changes_currentSessionId ON asset_changes (currentSessionId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_asset_changes_detectedAt ON asset_changes (detectedAt)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_asset_changes_currentSessionId_baselineSessionId_ipAddress_port_category ON asset_changes (currentSessionId, baselineSessionId, ipAddress, port, category)")
+            }
+        }
+        internal val migration6To7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE discovery_sessions ADD COLUMN candidateAddresses INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE discovery_sessions ADD COLUMN hostsActuallyChecked INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE discovery_sessions ADD COLUMN attemptedTcpProbes INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE discovery_sessions ADD COLUMN positiveTcpObservations INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE discovery_sessions ADD COLUMN skippedTcpProbes INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+        internal val migration7To8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS security_control_attestations (controlId TEXT NOT NULL PRIMARY KEY, answer TEXT NOT NULL, recordedAt INTEGER NOT NULL, expiresAt INTEGER, note TEXT NOT NULL, updatedAt INTEGER NOT NULL)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS security_posture_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, assessedAt INTEGER NOT NULL, policyVersion TEXT NOT NULL, assessedScore INTEGER, coveragePercent INTEGER NOT NULL, passCount INTEGER NOT NULL, attentionCount INTEGER NOT NULL, unknownCount INTEGER NOT NULL, staleCount INTEGER NOT NULL, categorySummary TEXT NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_security_posture_snapshots_assessedAt ON security_posture_snapshots (assessedAt)")
+            }
+        }
+        internal val migration8To9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS smart_alerts (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, ruleId TEXT NOT NULL, category TEXT NOT NULL, severity TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL, evidenceReference TEXT NOT NULL, endpointIp TEXT, createdAt INTEGER NOT NULL, acknowledged INTEGER NOT NULL, notifiedAt INTEGER)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_smart_alerts_createdAt ON smart_alerts (createdAt)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_smart_alerts_ruleId_evidenceReference ON smart_alerts (ruleId, evidenceReference)")
+            }
+        }
+        internal val migration9To10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS security_audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, eventId TEXT NOT NULL, schemaVersion INTEGER NOT NULL, idempotencyKey TEXT NOT NULL, category TEXT NOT NULL, severity TEXT NOT NULL, eventTime INTEGER NOT NULL, recordedAt INTEGER NOT NULL, sourceType TEXT NOT NULL, sourceRecordId TEXT, discoverySessionId INTEGER, assetId INTEGER, endpointIp TEXT, endpointPort INTEGER, actorType TEXT NOT NULL, action TEXT NOT NULL, outcome TEXT NOT NULL, summary TEXT NOT NULL, details TEXT NOT NULL, correlationId TEXT, evidenceReference TEXT, evidenceQuality TEXT NOT NULL, previousHash TEXT, eventHash TEXT)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_security_audit_events_eventId ON security_audit_events (eventId)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_security_audit_events_idempotencyKey ON security_audit_events (idempotencyKey)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_security_audit_events_eventTime ON security_audit_events (eventTime)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_security_audit_events_category ON security_audit_events (category)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_security_audit_events_assetId ON security_audit_events (assetId)")
+            }
+        }
+        @Volatile private var instance: SecurityDatabase? = null
+        fun get(context: Context): SecurityDatabase = instance ?: synchronized(this) {
+            instance ?: Room.databaseBuilder(context.applicationContext, SecurityDatabase::class.java, "cyberguard.db")
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10)
+                .build()
+                .also { instance = it }
+        }
+    }
+}
