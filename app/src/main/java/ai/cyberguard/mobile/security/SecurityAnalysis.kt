@@ -28,6 +28,13 @@ object NetworkScopeValidator {
         val end = ((value and mask) or (0xffffffffL ushr bits)) - 1
         return (start..minOf(end, start + limit - 1)).map { listOf((it shr 24) and 255, (it shr 16) and 255, (it shr 8) and 255, it and 255).joinToString(".") }
     }
+
+    /** Total usable addresses in the approved range, regardless of the enumeration cap. */
+    fun hostCapacity(scope: String): Long {
+        require(isApprovedScope(scope))
+        val bits = scope.split("/")[1].toInt()
+        return (1L shl (32 - bits)) - 2
+    }
 }
 
 object EventParser {

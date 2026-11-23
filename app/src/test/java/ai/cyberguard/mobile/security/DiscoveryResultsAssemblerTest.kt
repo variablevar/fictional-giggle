@@ -110,4 +110,21 @@ class DiscoveryResultsAssemblerTest {
         assertEquals(OwnershipReviewState.UNKNOWN, results.endpoints.single().ownership)
         assertTrue(results.limitation.contains("partial"))
     }
+
+    @Test fun truncatedEnumerationIsDeclaredWhenRangeExceedsCandidateCap() {
+        val wideSession = session().copy(
+            scope = "192.168.0.0/16", candidateAddresses = 254, hostsActuallyChecked = 254
+        )
+        val truncated = DiscoveryResultsAssembler.build(
+            wideSession, emptyList(), emptyList(), emptyList(), emptyList()
+        )
+        assertEquals(65534L, truncated.authorisedRangeAddresses)
+        assertTrue(truncated.enumerationTruncated)
+
+        val full = DiscoveryResultsAssembler.build(
+            session(), emptyList(), emptyList(), emptyList(), emptyList()
+        )
+        assertEquals(254L, full.authorisedRangeAddresses)
+        assertFalse(full.enumerationTruncated)
+    }
 }

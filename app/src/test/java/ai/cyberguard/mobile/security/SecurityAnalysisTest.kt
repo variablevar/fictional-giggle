@@ -67,4 +67,10 @@ class SecurityAnalysisTest {
         assertTrue(report.contains("Inventory: 0"))
         assertTrue(report.contains("Limitations:"))
     }
+
+    @Test fun hostCapacityReflectsFullAuthorisedRangeBeyondEnumerationCap() {
+        assertEquals(254L, NetworkScopeValidator.hostCapacity("192.168.1.0/24"))
+        assertEquals(65534L, NetworkScopeValidator.hostCapacity("192.168.0.0/16"))
+        assertEquals(2L, NetworkScopeValidator.hostCapacity("10.0.0.0/30"))
+    }
 }

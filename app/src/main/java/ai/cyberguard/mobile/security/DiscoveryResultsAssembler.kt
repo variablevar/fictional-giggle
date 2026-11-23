@@ -27,6 +27,10 @@ data class DiscoveryResults(
     val status: DiscoveryStatus,
     val coverageComplete: Boolean,
     val candidates: Int,
+    /** Total usable addresses in the authorised range; null when the scope cannot be re-validated. */
+    val authorisedRangeAddresses: Long?,
+    /** True when the bounded enumeration plan covered fewer addresses than the authorised range contains. */
+    val enumerationTruncated: Boolean,
     val hostsChecked: Int,
     val attemptedProbes: Int,
     val positiveProbes: Int,
@@ -80,12 +84,15 @@ object DiscoveryResultsAssembler {
             }
             .sortedBy { endpoint -> endpoint.ipAddress.split('.').mapNotNull { it.toIntOrNull() }.fold(0L) { acc, octet -> (acc shl 8) or octet.toLong() } }
 
+        val capacity = runCatching { NetworkScopeValidator.hostCapacity(session.scope) }.getOrNull()
         return DiscoveryResults(
             sessionId = session.id,
             scope = session.scope,
             status = session.status,
             coverageComplete = complete,
             candidates = session.candidateAddresses,
+            authorisedRangeAddresses = capacity,
+            enumerationTruncated = capacity != null && capacity > session.candidateAddresses,
             hostsChecked = session.hostsActuallyChecked,
             attemptedProbes = session.attemptedTcpProbes,
             positiveProbes = session.positiveTcpObservations,

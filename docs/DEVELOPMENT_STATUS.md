@@ -5,7 +5,7 @@ Last verified: 2026-11-23, against source and executed test runs (device: Huawei
 ## 1. Repository and Git status
 
 - Repository: `/home/gt/Desktop/CyberGuard-Mobile`, single module `:app`, package `ai.cyberguard.mobile`, versionCode 2 / `0.2.0`.
-- **Not under version control.** No `.git`, no commit history, no safety net for changes. Baseline `git init` + initial commit is recommended before further sprints.
+- **Git initialised 2026-11-23** with a baseline commit and hardened `.gitignore` (secrets, keystores, databases, logs, model files, build outputs excluded). `third_party/llama.cpp` is a registered submodule pinned at `e574a17b062be51b98e239ccd3d3743e3d902333`. Standing rules for agents live in the root `AGENTS.md`.
 
 ## 2. Build toolchain
 
@@ -27,12 +27,12 @@ Last verified: 2026-11-23, against source and executed test runs (device: Huawei
 
 ## 5. Test baseline (executed on 2026-11-21/23, not historical)
 
-- `:app:assembleDebug` — PASSED (includes llama.cpp native build)
-- `:app:testDebugUnitTest` — **73 passed, 0 failed** (11 suites)
-- `:app:lintDebug` — PASSED
-- `:app:connectedDebugAndroidTest` (FIG-LX1) — **9 passed, 1 failed**
-  - Sole failure: `AntaresAnalystEndToEndTest.importedAntaresLoadsAndReceivesAnalystQuestion` — pre-existing Compose 20s condition timeout, LLM area, frozen per project rule. Reported separately; untouched.
-  - `NativeLlmSmokeTest` passes (device has the test GGUF model; native runtime loads/generates/unloads).
+- `:app:assembleDebug` — PASSED, exit 0 (includes llama.cpp native build)
+- `:app:testDebugUnitTest` — **79 passed, 0 failed**, exit 0 (12 suites)
+- `:app:lintDebug` — PASSED, exit 0
+- `:app:connectedDebugAndroidTest` (FIG-LX1) — **15 tests: 14 passed, 1 failed**, 0 skipped
+  - Sole failure: `AntaresAnalystEndToEndTest.importedAntaresLoadsAndReceivesAnalystQuestion` — pre-existing Compose 20s condition timeout, LLM area, frozen per project rule. Confirmed from the XML report; untouched.
+  - Includes 5 Compose UI tests for the Discovery Results screen and 8 real-SQLite audit-integrity tests; `NativeLlmSmokeTest` passes.
 
 ## 6. Feature implementation matrix
 
@@ -53,7 +53,7 @@ Last verified: 2026-11-23, against source and executed test runs (device: Huawei
 | Notifications | PARTIALLY_IMPLEMENTED | `FindingNotifier.kt` — one channel, random IDs, no tap-to-evidence, no cooldown/quiet hours/sound options; permission requested at cold start without rationale |
 | Foreground monitoring service (Mode B) | NOT_IMPLEMENTED | — |
 | Connectivity events (disconnect/reachability/mobile fallback) | NOT_IMPLEMENTED | — |
-| Post-scan results screen | NOT_IMPLEMENTED | scan completion only updates a dashboard text line |
+| Post-scan results screen | VERIFIED_WORKING (2026-11-23) | Auto-navigates after successful manual scan only; coverage stats incl. 254-cap truncation warning; ownership vs security flags separated; historic-vs-current labels; 5 device-verified Compose tests |
 | Network map | NOT_IMPLEMENTED | — |
 | mDNS/SSDP enrichment | INTERFACE_ONLY | `NetworkDiscoveryProvider.kt`, `NetworkInventoryAdapter` — no implementations or call sites |
 | Router inventory adapters | INTERFACE_ONLY | same |
@@ -69,7 +69,7 @@ All P0 audit-integrity defects from Sprint 1 are **closed and device-verified** 
 
 ## 8. P1 product blockers
 
-1. Post-scan results flow missing (Sprint 2) — user must visit generic screens to see scan output.
+1. ~~Post-scan results flow~~ — done 2026-11-23.
 2. Foreground monitoring mode + monitoring state machine (STOPPED/ACTIVE/DEGRADED/…) missing.
 3. Connectivity event detection and audit persistence missing.
 4. Notifications lack channels-by-severity, cooldowns, quiet hours, tap-to-evidence, sound options; alerts only evaluated on manual scans.
@@ -89,13 +89,12 @@ All P0 audit-integrity defects from Sprint 1 are **closed and device-verified** 
 
 ## 11. Roadmap (confirmed order)
 
-1. ~~Sprint 0 audit~~ / ~~Sprint 1 audit integrity~~ / ~~Sprint 3 Mode A monitoring~~ — done.
-2. **Sprint 2: post-scan results screen** (current).
-3. Sprint 3 remainder: connectivity events + monitoring state machine + foreground service (Mode B).
-4. Sprint 4: notification system (channels, cooldowns, quiet hours, tap-to-evidence, sound) + alerts from background scans.
-5. Sprint 5–6: mDNS/SSDP providers, network map.
-6. Sprint 7–8: audit search/filter/pagination, CSV/JSONL export, retention.
-7. Sprint 9: release hardening.
+1. ~~Sprint 0 audit~~ / ~~Sprint 1 audit integrity~~ / ~~Sprint 2 post-scan results~~ / ~~Sprint 3 Mode A monitoring~~ — done and device-verified.
+2. Sprint 3 remainder: connectivity events + monitoring state machine + foreground service (Mode B) — **next**.
+3. Sprint 4: notification system (channels, cooldowns, quiet hours, tap-to-evidence, sound) + alerts from background scans.
+4. Sprint 5–6: mDNS/SSDP providers, network map.
+5. Sprint 7–8: audit search/filter/pagination, CSV/JSONL export, retention.
+6. Sprint 9: release hardening.
 
 ## 12. Known pre-existing failure (kept separate per project rule)
 

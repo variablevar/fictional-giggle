@@ -317,50 +317,81 @@ private val destinations = listOf(
 }
 
 @Composable private fun DiscoveryResultsScreen(viewModel: CyberGuardViewModel, sessionId: Long?, nav: NavHostController) {
-    val results by produceState<DiscoveryResults?>(null, sessionId) {
-        value = sessionId?.let { viewModel.discoveryResults(it) }
+    var loaded by remember(sessionId) { mutableStateOf<DiscoveryResults?>(null) }
+    var finished by remember(sessionId) { mutableStateOf(false) }
+    LaunchedEffect(sessionId) {
+        loaded = sessionId?.let { viewModel.discoveryResults(it) }
+        finished = true
     }
-    val loaded = results
-    if (loaded == null) {
-        Column(Modifier.padding(CyberGuardSpacing.screen)) {
+    when {
+        !finished -> Column(Modifier.padding(CyberGuardSpacing.screen)) {
+            IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") }
+            Text("Loading recorded evidence…", color = SecondaryText, style = MaterialTheme.typography.bodyMedium)
+        }
+        loaded == null -> Column(Modifier.padding(CyberGuardSpacing.screen)) {
             IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") }
             EmptyState("Discovery results unavailable", "The referenced session is no longer stored locally.")
         }
-        return
+        else -> DiscoveryResultsContent(
+            results = loaded!!,
+            onBack = { nav.popBackStack() },
+            onEndpointClick = { endpoint -> endpoint.assetId?.let { nav.navigate("device/" + it) } },
+            onAssetChanges = { nav.navigate("asset_changes") },
+            onFindings = { nav.navigate("incidents") },
+            onAudit = { nav.navigate("audit") }
+        )
     }
-    LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
-        item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
+}
+
+@Composable internal fun DiscoveryResultsContent(
+    results: DiscoveryResults,
+    onBack: () -> Unit,
+    onEndpointClick: (EndpointResult) -> Unit,
+    onAssetChanges: () -> Unit,
+    onFindings: () -> Unit,
+    onAudit: () -> Unit
+) {
+    LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm), modifier = Modifier.testTag("discovery_results_list")) {
+        item { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") } }
         item { SectionHeader("Discovery results") }
         item { ElevatedCard(Modifier.fillMaxWidth().testTag("discovery_results_summary")) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
-            Text(loaded.scope, fontFamily = TechnicalFont, style = MaterialTheme.typography.titleSmall)
+            Text(results.scope, fontFamily = TechnicalFont, style = MaterialTheme.typography.titleSmall)
             Text(
-                loaded.status.name.lowercase() + " · " + loaded.hostsChecked + "/" + loaded.candidates + " candidate IPs checked · " +
-                    loaded.attemptedProbes + " bounded TCP checks · " + loaded.endpoints.size + " endpoint(s) with a positive response",
+                results.status.name.lowercase() + " · " + results.hostsChecked + "/" + results.candidates + " candidate IPs checked · " +
+                    results.attemptedProbes + " bounded TCP checks · " + results.endpoints.size + " endpoint(s) with a positive response",
                 color = SecondaryText, style = MaterialTheme.typography.bodySmall
             )
             Text(
-                if (loaded.coverageComplete) "Coverage recorded · comparable with future complete checks" else "Partial or failed check — coverage is incomplete",
-                color = if (loaded.coverageComplete) SecurityGreen else Amber, style = MaterialTheme.typography.labelMedium
+                if (results.coverageComplete) "Coverage recorded · comparable with future complete checks" else "Partial or failed check — coverage is incomplete",
+                color = if (results.coverageComplete) SecurityGreen else Amber, style = MaterialTheme.typography.labelMedium
             )
-            Text(loaded.limitation, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            if (results.enumerationTruncated && results.authorisedRangeAddresses != null) {
+                Text(
+                    "Bounded enumeration checked the first " + results.candidates + " of " + results.authorisedRangeAddresses +
+                        " usable addresses in the approved range. No conclusions apply to addresses outside the checked set.",
+                    color = Amber, style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Text(results.limitation, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
         } } }
-        if (loaded.changeCount > 0 || loaded.newlyObservedCount > 0) {
+        if (results.changeCount > 0 || results.newlyObservedCount > 0) {
             item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
-                Text(loaded.newlyObservedCount.toString() + " newly observed endpoint(s) · " + loaded.changeCount + " recorded change(s) since the previous comparable check", style = MaterialTheme.typography.titleSmall)
-                TextButton(onClick = { nav.navigate("asset_changes") }) { Text("Review asset changes") }
+                Text(results.newlyObservedCount.toString() + " newly observed endpoint(s) · " + results.changeCount + " recorded change(s) since the previous comparable check", style = MaterialTheme.typography.titleSmall)
+                TextButton(onClick = onAssetChanges) { Text("Review asset changes") }
             } } }
         }
         item { SectionHeader("Observed endpoints") }
-        if (loaded.endpoints.isEmpty()) {
+        item { Text("Endpoint responses are evidence recorded during this check. Ownership and security flags show current designations, which may have changed since.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        if (results.endpoints.isEmpty()) {
             item { EmptyState("No positive endpoint responses", "No approved TCP port responded in this check. This does not prove the network has no connected devices.") }
         } else {
-            items(loaded.endpoints, key = { it.ipAddress }) { endpoint ->
-                EndpointResultCard(endpoint) { endpoint.assetId?.let { nav.navigate("device/" + it) } }
+            items(results.endpoints, key = { it.ipAddress }) { endpoint ->
+                EndpointResultCard(endpoint) { onEndpointClick(endpoint) }
             }
         }
         item { SectionHeader("Evidence") }
-        item { QuickActionCard("Related findings", "Open findings linked to this network.", { nav.navigate("incidents") }) }
-        item { QuickActionCard("Audit evidence for this check", "Open the append-only audit timeline.", { nav.navigate("audit") }) }
+        item { QuickActionCard("Related findings", "Open findings linked to this network.", onFindings) }
+        item { QuickActionCard("Audit evidence for this check", "Open the append-only audit timeline.", onAudit) }
     }
 }
 
@@ -371,15 +402,15 @@ private val destinations = listOf(
                 Text(endpoint.ipAddress, fontFamily = TechnicalFont, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 if (endpoint.newlyObserved) Text("NEW", color = Amber, style = MaterialTheme.typography.labelSmall)
             }
-            Text("Responding services: " + endpoint.serviceNames.joinToString().ifBlank { "none approved" }, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Text("Observed in this check · responding services: " + endpoint.serviceNames.joinToString().ifBlank { "none approved" }, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
-                Text("Ownership: " + when (endpoint.ownership) {
+                Text("Current ownership: " + when (endpoint.ownership) {
                     OwnershipReviewState.REVIEWED_TRUSTED -> "reviewed · trusted"
                     OwnershipReviewState.REVIEW_REQUIRED -> "review required"
                     OwnershipReviewState.UNRECOGNISED -> "unrecognised"
                     OwnershipReviewState.UNKNOWN -> "unknown"
                 }, color = if (endpoint.ownership == OwnershipReviewState.REVIEWED_TRUSTED) Cyan else Amber, style = MaterialTheme.typography.labelMedium)
-                Text("Security: " + when (endpoint.attention) {
+                Text("Current security flags: " + when (endpoint.attention) {
                     SecurityAttentionState.ACTION_REQUIRED -> "action required"
                     SecurityAttentionState.REVIEW_RECOMMENDED -> "review recommended"
                     SecurityAttentionState.NO_CURRENT_FLAGGED_FINDINGS -> "no current flagged findings"
