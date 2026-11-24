@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import ai.cyberguard.mobile.security.AuditEventFactory
 import ai.cyberguard.mobile.security.NetworkDiscovery
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -190,6 +191,22 @@ class AuditTransactionIntegrityTest {
         assertEquals(AuditOutcome.FAILURE, stored[0].outcome)
         assertEquals(AuditOutcome.SUCCESS, stored[1].outcome)
         assertEquals(AuditEvidenceQuality.OBSERVED, stored[0].evidenceQuality)
+    }
+
+    @Test fun concurrentFullScansArePreventedByTheCoordinator() = runBlocking {
+        val first = async {
+            NetworkDiscovery(dao, probe = { _, _ -> kotlinx.coroutines.delay(200L); true }).scan("192.168.1.0/30")
+        }
+        kotlinx.coroutines.delay(50L)
+        var rejected = false
+        try {
+            NetworkDiscovery(dao, probe = { _, _ -> true }).scan("192.168.1.0/30")
+        } catch (_: IllegalStateException) {
+            rejected = true
+        }
+        assertTrue(rejected)
+        first.await()
+        Unit
     }
 
     private fun asset() = AssetEntity(

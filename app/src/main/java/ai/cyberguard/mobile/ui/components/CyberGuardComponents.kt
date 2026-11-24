@@ -44,7 +44,7 @@ private val SmallShape = RoundedCornerShape(CyberGuardSpacing.smallRadius)
     }
 }
 
-@Composable fun MonitoringStatusCard(scanning: Boolean, detail: String?, connectivity: String? = null) {
+@Composable fun MonitoringStatusCard(scanning: Boolean, detail: String?, connectivity: String? = null, engine: String? = null) {
     ElevatedCard(Modifier.fillMaxWidth(), shape = CardShape, colors = CardDefaults.elevatedCardColors(containerColor = Elevated)) {
         Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -55,6 +55,7 @@ private val SmallShape = RoundedCornerShape(CyberGuardSpacing.smallRadius)
                 Text("Monitoring status", style = MaterialTheme.typography.titleSmall)
             }
             Text(detail ?: "No successful observation yet. Authorise a private scope to start.", style = MaterialTheme.typography.bodyMedium, color = SecondaryText, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            engine?.let { Text("Monitoring: " + it, style = MaterialTheme.typography.bodySmall, color = Cyan, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             connectivity?.let { Text("Last connectivity event: " + it, style = MaterialTheme.typography.bodySmall, color = Amber, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             Divider(color = Border)
             Text("Mode: approved bounded TCP checks · Sensor: imported EVE logs", style = MaterialTheme.typography.bodySmall, color = SecondaryText)

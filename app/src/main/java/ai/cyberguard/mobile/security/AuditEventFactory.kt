@@ -86,10 +86,11 @@ object AuditEventFactory {
         category: AuditEventCategory,
         summary: String,
         details: String,
-        now: Long = System.currentTimeMillis()
+        now: Long = System.currentTimeMillis(),
+        idempotencyKey: String = "connectivity:" + category.name + ":" + now
     ) = SecurityAuditEventEntity(
         eventId = UUID.randomUUID().toString(),
-        idempotencyKey = "connectivity:" + category.name + ":" + now,
+        idempotencyKey = idempotencyKey,
         category = category,
         severity = when (category) {
             AuditEventCategory.CONNECTIVITY_LOST, AuditEventCategory.INTERNET_REACHABILITY_LOST -> AuditSeverity.MEDIUM

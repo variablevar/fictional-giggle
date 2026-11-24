@@ -28,9 +28,9 @@ Last verified: 2026-11-23, against source and executed test runs (device: Huawei
 ## 5. Test baseline (executed on 2026-11-21/23, not historical)
 
 - `:app:assembleDebug` — PASSED, exit 0 (includes llama.cpp native build)
-- `:app:testDebugUnitTest` — **87 passed, 0 failed**, exit 0 (14 suites)
+- `:app:testDebugUnitTest` — **102 passed, 0 failed**, exit 0 (15 suites)
 - `:app:lintDebug` — PASSED, exit 0
-- `:app:connectedDebugAndroidTest` (FIG-LX1) — **16 tests: 15 passed, 1 failed**, 0 skipped
+- `:app:connectedDebugAndroidTest` (FIG-LX1) — **23 tests: 22 passed, 1 failed**, 0 skipped
   - Sole failure: `AntaresAnalystEndToEndTest.importedAntaresLoadsAndReceivesAnalystQuestion` — pre-existing Compose 20s condition timeout, LLM area, frozen per project rule. Confirmed from the XML report; untouched.
   - Includes 5 Compose UI tests for the Discovery Results screen and 8 real-SQLite audit-integrity tests; `NativeLlmSmokeTest` passes.
 
@@ -51,9 +51,10 @@ Last verified: 2026-11-23, against source and executed test runs (device: Huawei
 | Audit hash chain | VERIFIED_WORKING (2026-11-20) | `addChainedAuditEvent`; device tests verify linkage/recomputation |
 | Scheduled monitoring (WorkManager, 15 min best-effort, retry cap 3, cancellation-safe, legacy self-termination, enabled flag, last-success/failure status, Settings toggle) | VERIFIED_WORKING (2026-11-21) | `monitoring/MonitoringWorker.kt`, `MonitoringAttemptPolicyTest` |
 | Notifications | PARTIALLY_IMPLEMENTED | `FindingNotifier.kt` — one channel, random IDs, no tap-to-evidence, no cooldown/quiet hours/sound options; permission requested at cold start without rationale |
-| Connectivity events (disconnect/restore, transport change incl. mobile fallback, internet validation loss/restore; flap hysteresis 10 s; handset-only wording; chained audit persistence) | VERIFIED_WORKING (2026-11-24) | `monitoring/ConnectivityEventMonitor.kt`, `ConnectivityTransitionPolicy.kt` + 8 JVM tests, device test `connectivityTransitionsPersistAsChainedAuditEvents`; process-lifetime only (records while the app process is alive) |
-| Foreground monitoring service (Mode B) | NOT_IMPLEMENTED | — |
-| Connectivity events in background (no app process) | NOT_IMPLEMENTED | `registerDefaultNetworkCallback` is process-bound; documented limitation |
+| Connectivity events (disconnect/restore, transport change incl. mobile fallback, internet validation loss/restore; proper raw→pending→committed state machine, monotonic deadlines, cancellable-delay confirmation, flap-safe handoffs, chained audit persistence with replay-safe sequence keys) | VERIFIED_WORKING (2026-11-24) | `monitoring/ConnectivityStateMachine.kt` (16 JVM tests), `ConnectivityEventRecorder.kt` + `ConnectivityEventMonitor.kt` (4 device tests), audit categories; process-lifetime only |
+| Monitoring state machine (STOPPED/STARTING/ACTIVE/DEGRADED/PAUSED/NETWORK_UNAVAILABLE/ERROR + mode NONE/SCHEDULED/DEDICATED, persisted, shown in Dashboard/Settings) | VERIFIED_WORKING (2026-11-24) | `monitoring/MonitoringStatusStore.kt`, `MonitoringStatusReducer` (7 JVM tests), worker/service updates |
+| Dedicated monitoring — Mode B foreground service (dataSync, persistent notification + Stop, PAUSED when offline, bounded 15–60 min interval, no wakelocks, scan coordination shared with WorkManager, modes exclusive) | VERIFIED_WORKING (2026-11-24) | `monitoring/DedicatedMonitoringService.kt`, manifest FGS + type permissions, device test `DedicatedMonitoringServiceTest` |
+| Connectivity events in background (no app process) | PARTIALLY_IMPLEMENTED | covered only while the dedicated service or app process is alive; no always-on guarantee by design |
 | Post-scan results screen | VERIFIED_WORKING (2026-11-23) | Auto-navigates after successful manual scan only; coverage stats incl. 254-cap truncation warning; ownership vs security flags separated; historic-vs-current labels; 5 device-verified Compose tests |
 | Network map | NOT_IMPLEMENTED | — |
 | mDNS/SSDP enrichment | INTERFACE_ONLY | `NetworkDiscoveryProvider.kt`, `NetworkInventoryAdapter` — no implementations or call sites |
@@ -71,8 +72,8 @@ All P0 audit-integrity defects from Sprint 1 are **closed and device-verified** 
 ## 8. P1 product blockers
 
 1. ~~Post-scan results flow~~ — done 2026-11-23.
-2. Foreground monitoring mode + monitoring state machine (STOPPED/ACTIVE/DEGRADED/…) missing.
-3. ~~Connectivity event detection and audit persistence~~ — done 2026-11-24 (process-lifetime limitation documented).
+2. ~~Foreground monitoring mode + monitoring state machine~~ — done 2026-11-24 (Android may still kill the service under memory pressure; documented).
+3. ~~Connectivity event detection and audit persistence~~ — done 2026-11-24.
 4. Notifications lack channels-by-severity, cooldowns, quiet hours, tap-to-evidence, sound options; alerts only evaluated on manual scans.
 
 ## 9. Battery/performance risks
@@ -90,12 +91,20 @@ All P0 audit-integrity defects from Sprint 1 are **closed and device-verified** 
 
 ## 11. Roadmap (confirmed order)
 
-1. ~~Sprint 0 audit~~ / ~~Sprint 1 audit integrity~~ / ~~Sprint 2 post-scan results~~ / ~~Sprint 3 Mode A monitoring~~ — done and device-verified.
-2. Sprint 3 remainder: connectivity events + monitoring state machine + foreground service (Mode B) — **next**.
-3. Sprint 4: notification system (channels, cooldowns, quiet hours, tap-to-evidence, sound) + alerts from background scans.
-4. Sprint 5–6: mDNS/SSDP providers, network map.
-5. Sprint 7–8: audit search/filter/pagination, CSV/JSONL export, retention.
-6. Sprint 9: release hardening.
+1. ~~Sprint 0 audit~~ / ~~Sprint 1 audit integrity~~ / ~~Sprint 2 post-scan results~~ / ~~Sprint 3 monitoring (A+B, connectivity, state machine)~~ — done and device-verified.
+2. Sprint 4: notification system (channels, cooldowns, quiet hours, tap-to-evidence, sound) + alerts from background scans — **next**.
+3. Sprint 5–6: mDNS/SSDP providers, network map.
+4. Sprint 7–8: audit search/filter/pagination, CSV/JSONL export, retention.
+5. Sprint 9: release hardening.
+
+### Sprint 3B operational notes (verified 2026-11-24)
+
+- **Connectivity state machine**: raw ConnectivityManager snapshots never produce audit events directly. A differing raw state is a pending candidate that must stay stable for 3 s (monotonic clock) before becoming committed; only committed-to-committed transitions are recorded. Handoffs inside the window cancel the offline candidate — no invented outage. Confirmation is driven by a cancellable coroutine delay, not by waiting for another callback.
+- **Persistence**: one serial pipeline; audit insert commits before the committed-state checkpoint is written; idempotency keys are a persisted sequence (`connectivity:<n>`), so a crash between insert and checkpoint replays into Room's IGNORE — no duplicates after process restart. Insert failure rolls the machine back and records a local failure string; the transition retries on the next observation.
+- **Mode B (dedicated)**: `foregroundServiceType="dataSync"`, `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_DATA_SYNC` permissions, ongoing low-importance notification with a Stop action, no wakelocks. Interval bounded 15–60 min (default 15). When the committed connectivity state is offline the service reports PAUSED and does no network work (rechecks every 60 s).
+- **No overlap**: dedicated, scheduled and manual scans all pass through `DiscoveryScanCoordinator`; a concurrent attempt is rejected (device-tested). Enabling one monitoring mode cancels the other.
+- **Limitations**: WorkManager periodic work is best-effort (Android may defer; OEM battery managers on Huawei may kill it). The foreground service is not a 24/7 guarantee — Android can still kill the process under memory pressure; START_STICKY restarts it when possible. Connectivity observation requires a live app process or the dedicated service. Handset connectivity evidence never proves a router or ISP-wide outage.
+- **Battery**: dedicated mode performs one bounded full-scope scan per interval (254 hosts × 4 ports max, 4-way concurrency); no scans happen merely to detect internet loss — validation state comes free from ConnectivityManager.
 
 ## 12. Known pre-existing failure (kept separate per project rule)
 

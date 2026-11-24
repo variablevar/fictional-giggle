@@ -9,7 +9,12 @@ import ai.cyberguard.mobile.data.*
 import ai.cyberguard.mobile.monitoring.MonitoringWorker
 import ai.cyberguard.mobile.monitoring.MonitoringStatusStore
 import ai.cyberguard.mobile.monitoring.MonitoringStatus
+import ai.cyberguard.mobile.monitoring.MonitoringStatusReducer
+import ai.cyberguard.mobile.monitoring.MonitoringMode
+import ai.cyberguard.mobile.monitoring.DedicatedMonitoringService
+import ai.cyberguard.mobile.monitoring.ConnectivityEventRecorder
 import ai.cyberguard.mobile.monitoring.FindingNotifier
+import androidx.core.content.ContextCompat
 import ai.cyberguard.mobile.security.EventParser
 import ai.cyberguard.mobile.security.IncidentCorrelator
 import ai.cyberguard.mobile.security.NetworkDiscovery
@@ -131,9 +136,55 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
         )
     }
 
-    fun setMonitoringEnabled(enabled: Boolean) {
-        monitoringStatusStore.setEnabled(enabled)
-        if (enabled) MonitoringWorker.schedule(getApplication()) else MonitoringWorker.cancel(getApplication())
+    fun setScheduledMonitoringEnabled(enabled: Boolean) {
+        if (enabled) {
+            monitoringStatusStore.setMode(MonitoringMode.SCHEDULED)
+            monitoringStatusStore.setEngineState(MonitoringStatusReducer.enabled())
+            getApplication<Application>().stopService(DedicatedMonitoringService.stopIntent(getApplication()))
+            MonitoringWorker.schedule(getApplication())
+        } else {
+            monitoringStatusStore.setMode(MonitoringMode.NONE)
+            monitoringStatusStore.setEngineState(MonitoringStatusReducer.disabled())
+            MonitoringWorker.cancel(getApplication())
+        }
+        refreshMonitoringStatus()
+    }
+
+    fun setDedicatedMonitoringEnabled(enabled: Boolean) {
+        if (enabled) {
+            MonitoringWorker.cancel(getApplication())
+            ContextCompat.startForegroundService(
+                getApplication(),
+                DedicatedMonitoringService.startIntent(getApplication(), dedicatedInterval())
+            )
+        } else {
+            getApplication<Application>().startService(DedicatedMonitoringService.stopIntent(getApplication()))
+        }
+        refreshMonitoringStatus()
+    }
+
+    fun dedicatedInterval(): Long =
+        prefs.getLong("dedicated_interval_minutes", DedicatedMonitoringService.DEFAULT_INTERVAL_MINUTES)
+
+    fun committedConnectivityDescription(): String? {
+        val committed = ConnectivityEventRecorder.readCommitted(prefs) ?: return null
+        return if (!committed.connected) "No network on this device"
+        else committed.transport.name.lowercase() + (if (committed.internetValidated) " · internet validated" else " · internet not validated")
+    }
+
+    fun setDedicatedIntervalMinutes(minutes: Long) {
+        val bounded = minutes.coerceIn(
+            DedicatedMonitoringService.MIN_INTERVAL_MINUTES,
+            DedicatedMonitoringService.MAX_INTERVAL_MINUTES
+        )
+        prefs.edit().putLong("dedicated_interval_minutes", bounded).apply()
+        if (monitoringStatusStore.mode == MonitoringMode.DEDICATED) {
+            getApplication<Application>().startService(DedicatedMonitoringService.stopIntent(getApplication()))
+            ContextCompat.startForegroundService(
+                getApplication(),
+                DedicatedMonitoringService.startIntent(getApplication(), bounded)
+            )
+        }
         refreshMonitoringStatus()
     }
 

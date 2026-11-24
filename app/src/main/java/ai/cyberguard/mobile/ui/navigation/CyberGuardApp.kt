@@ -56,7 +56,7 @@ private val destinations = listOf(
         snackbarHost = { SnackbarHost(snackbar) }
     ) { padding ->
         NavHost(navController = nav, startDestination = "dashboard", modifier = Modifier.padding(padding)) {
-            composable("dashboard") { val monitoring by viewModel.monitoring.collectAsStateWithLifecycle(); LaunchedEffect(Unit) { viewModel.refreshMonitoringStatus() }; DashboardScreen(state, nav, importLogs, monitoring.lastConnectivityEvent, onShare = { scope.launch { shareReport(viewModel.report()) } }) }
+            composable("dashboard") { val monitoring by viewModel.monitoring.collectAsStateWithLifecycle(); LaunchedEffect(Unit) { viewModel.refreshMonitoringStatus() }; DashboardScreen(state, nav, importLogs, monitoring.lastConnectivityEvent, if (monitoring.enabled) monitoring.engineState.name.lowercase().replace('_', ' ') + " (" + monitoring.mode.name.lowercase() + ")" else null, onShare = { scope.launch { shareReport(viewModel.report()) } }) }
             composable("devices") { DevicesScreen(state, nav) }
             composable("asset_changes") { AssetChangesScreen(viewModel, nav) }
             composable("posture") { PostureScreen(viewModel, nav) }
@@ -76,10 +76,10 @@ private val destinations = listOf(
     }
 }
 
-@Composable private fun DashboardScreen(state: ai.cyberguard.mobile.ui.viewmodel.SecurityUiState, nav: NavHostController, importLogs: () -> Unit, connectivity: String?, onShare: () -> Unit) {
+@Composable private fun DashboardScreen(state: ai.cyberguard.mobile.ui.viewmodel.SecurityUiState, nav: NavHostController, importLogs: () -> Unit, connectivity: String?, engine: String?, onShare: () -> Unit) {
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.md)) {
         item { Text(state.businessName, color = SecondaryText, style = MaterialTheme.typography.titleSmall) }
-        item { MonitoringStatusCard(state.scanning, state.lastScan, connectivity) }
+        item { MonitoringStatusCard(state.scanning, state.lastScan, connectivity, engine) }
         item { SectionHeader("Security overview") }
         item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
             CyberGuardMetricCard("Observed devices", state.assets.size.toString(), Cyan, Modifier.weight(1f)) { nav.navigate("devices") }
@@ -586,15 +586,49 @@ private val destinations = listOf(
         item { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Business name") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
         item { Button(onClick = { viewModel.saveBusinessName(name) }) { Text("Save business profile") } }
         item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
+            Text("Monitoring", style = MaterialTheme.typography.titleSmall)
+            Text("Best-effort scheduled checks or an explicitly started dedicated session. Neither is guaranteed continuous monitoring; Android may defer or stop work.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Background monitoring", style = MaterialTheme.typography.titleSmall)
-                    Text("Best-effort WorkManager rechecks of the approved scope, at most every 15 minutes. Android may defer work; this is not continuous monitoring.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                    Text("Scheduled monitoring", style = MaterialTheme.typography.bodyMedium)
+                    Text("WorkManager rechecks the approved scope at best-effort 15-minute intervals.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
                 }
-                Switch(checked = monitoring.enabled, onCheckedChange = { viewModel.setMonitoringEnabled(it) }, modifier = Modifier.testTag("monitoring_toggle"))
+                Switch(checked = monitoring.mode == ai.cyberguard.mobile.monitoring.MonitoringMode.SCHEDULED, onCheckedChange = { viewModel.setScheduledMonitoringEnabled(it) }, modifier = Modifier.testTag("scheduled_monitoring_toggle"))
             }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Dedicated monitoring", style = MaterialTheme.typography.bodyMedium)
+                    Text("Foreground session with a persistent notification and Stop action.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = monitoring.mode == ai.cyberguard.mobile.monitoring.MonitoringMode.DEDICATED, onCheckedChange = { viewModel.setDedicatedMonitoringEnabled(it) }, modifier = Modifier.testTag("dedicated_monitoring_toggle"))
+            }
+            if (monitoring.mode == ai.cyberguard.mobile.monitoring.MonitoringMode.DEDICATED) {
+                Row(horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
+                    listOf(15L, 30L, 60L).forEach { minutes ->
+                        FilterChip(
+                            selected = viewModel.dedicatedInterval() == minutes,
+                            onClick = { viewModel.setDedicatedIntervalMinutes(minutes) },
+                            label = { Text(minutes.toString() + " min") }
+                        )
+                    }
+                }
+                OutlinedButton(onClick = { viewModel.setDedicatedMonitoringEnabled(false) }, modifier = Modifier.testTag("stop_monitoring_button")) { Text("Stop monitoring") }
+            }
+            Divider(color = Border)
+            Text("Status: " + when (monitoring.engineState) {
+                ai.cyberguard.mobile.monitoring.MonitoringEngineState.STOPPED -> "stopped"
+                ai.cyberguard.mobile.monitoring.MonitoringEngineState.STARTING -> "starting — no completed check yet"
+                ai.cyberguard.mobile.monitoring.MonitoringEngineState.ACTIVE -> "active"
+                ai.cyberguard.mobile.monitoring.MonitoringEngineState.DEGRADED -> "degraded — retrying"
+                ai.cyberguard.mobile.monitoring.MonitoringEngineState.PAUSED -> "paused — waiting for network"
+                ai.cyberguard.mobile.monitoring.MonitoringEngineState.NETWORK_UNAVAILABLE -> "network unavailable"
+                ai.cyberguard.mobile.monitoring.MonitoringEngineState.ERROR -> "error — check failed"
+            }, style = MaterialTheme.typography.bodyMedium)
+            if (monitoring.lastAttemptAt > 0) Text("Last attempt: " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(monitoring.lastAttemptAt)), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
             if (monitoring.lastSuccessAt > 0) Text("Last successful check: " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(monitoring.lastSuccessAt)), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
-            else if (monitoring.enabled) Text("No successful background check recorded yet.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            else if (monitoring.enabled) Text("No successful check recorded yet.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            viewModel.committedConnectivityDescription()?.let { Text("Last observed network: " + it, color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+            monitoring.lastConnectivityEvent?.let { Text("Last connectivity event: " + it, color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
             monitoring.lastFailure?.let { Text(it, color = Critical, style = MaterialTheme.typography.bodySmall) }
         } } }
         item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {

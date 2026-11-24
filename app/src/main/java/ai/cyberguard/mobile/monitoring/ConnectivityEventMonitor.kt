@@ -4,41 +4,68 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import ai.cyberguard.mobile.data.AuditEventCategory
 import ai.cyberguard.mobile.data.SecurityDatabase
-import ai.cyberguard.mobile.security.AuditEventFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 
 /**
- * Observes this handset's default network and records meaningful transitions
- * into the audit ledger. Runs only while the app process is alive; it does not
- * claim uninterrupted observation, and handset evidence never proves a router
- * or ISP-wide outage.
+ * Observes this handset's default network and feeds a single conflated channel,
+ * preserving callback order. All debouncing, transition decisions and audit
+ * persistence live in [ConnectivityEventRecorder] / [ConnectivityStateMachine].
+ *
+ * Runs only while the app process is alive; it does not claim uninterrupted
+ * observation, and handset evidence never proves a router or ISP-wide outage.
  */
 object ConnectivityEventMonitor {
-    @Volatile private var started = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val snapshots = Channel<ConnectivitySnapshot>(Channel.CONFLATED)
+    private var pipeline: Job? = null
+    private var registeredCallback: ConnectivityManager.NetworkCallback? = null
 
-    fun start(context: Context) {
-        if (started) return
-        synchronized(this) {
-            if (started) return
-            started = true
-        }
+    internal var recorderFactory: (Context) -> ConnectivityEventRecorder = { context ->
+        ConnectivityEventRecorder(context, RoomConnectivityAuditSink(SecurityDatabase.get(context).securityDao()))
+    }
+
+    @Volatile var running = false
+        private set
+
+    @Synchronized fun start(context: Context) {
+        if (running) return
         val app = context.applicationContext
         val manager = app.getSystemService(ConnectivityManager::class.java) ?: return
-        manager.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+        val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                processSnapshot(app, snapshotOf(connected = true, networkCapabilities))
+                snapshots.trySend(snapshotOf(connected = true, networkCapabilities))
             }
 
             override fun onLost(network: Network) {
-                processSnapshot(app, ConnectivitySnapshot(connected = false, transport = ConnectivityTransport.NONE, internetValidated = false))
+                snapshots.trySend(ConnectivitySnapshot(connected = false, transport = ConnectivityTransport.NONE, internetValidated = false))
             }
-        })
+        }
+        manager.registerDefaultNetworkCallback(callback)
+        registeredCallback = callback
+        val recorder = recorderFactory(app)
+        pipeline = scope.launch {
+            for (snapshot in snapshots) recorder.onSnapshot(snapshot)
+        }
+        running = true
+    }
+
+    @Synchronized fun stop(context: Context) {
+        pipeline?.cancel()
+        pipeline = null
+        registeredCallback?.let {
+            runCatching {
+                context.applicationContext.getSystemService(ConnectivityManager::class.java)
+                    ?.unregisterNetworkCallback(it)
+            }
+        }
+        registeredCallback = null
+        running = false
     }
 
     private fun snapshotOf(connected: Boolean, capabilities: NetworkCapabilities) = ConnectivitySnapshot(
@@ -50,62 +77,4 @@ object ConnectivityEventMonitor {
         },
         internetValidated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     )
-
-    internal fun processSnapshot(context: Context, current: ConnectivitySnapshot) {
-        val prefs = context.getSharedPreferences("cg_local_events", Context.MODE_PRIVATE)
-        val previous = if (!prefs.contains(KEY_CONNECTED)) null else ConnectivitySnapshot(
-            connected = prefs.getBoolean(KEY_CONNECTED, false),
-            transport = ConnectivityTransport.valueOf(prefs.getString(KEY_TRANSPORT, ConnectivityTransport.NONE.name) ?: ConnectivityTransport.NONE.name),
-            internetValidated = prefs.getBoolean(KEY_VALIDATED, false)
-        )
-        val now = System.currentTimeMillis()
-        val lastEventAt = prefs.getLong(KEY_LAST_EVENT_AT, 0L)
-        val events = ConnectivityTransitionPolicy.transitions(previous, current, now, lastEventAt)
-
-        prefs.edit()
-            .putBoolean(KEY_CONNECTED, current.connected)
-            .putString(KEY_TRANSPORT, current.transport.name)
-            .putBoolean(KEY_VALIDATED, current.internetValidated)
-            .apply()
-        if (events.isEmpty()) return
-
-        prefs.edit().putLong(KEY_LAST_EVENT_AT, now).apply()
-        val dao = SecurityDatabase.get(context).securityDao()
-        events.forEach { category ->
-            val (summary, details) = describe(category, previous, current)
-            scope.launch {
-                dao.addChainedAuditEvent(AuditEventFactory.connectivity(category, summary, details, now))
-                prefs.edit().putString(KEY_LAST_SUMMARY, summary).apply()
-            }
-        }
-    }
-
-    private fun describe(
-        category: AuditEventCategory,
-        previous: ConnectivitySnapshot?,
-        current: ConnectivitySnapshot
-    ): Pair<String, String> = when (category) {
-        AuditEventCategory.CONNECTIVITY_LOST ->
-            "Network disconnected on this device" to
-                "The handset lost its default network. Device-level evidence only; not proof of a router or ISP outage."
-        AuditEventCategory.CONNECTIVITY_RESTORED ->
-            "Network connectivity restored on this device (" + current.transport.name.lowercase() + ")" to
-                "The handset regained a default network after a recorded disconnection."
-        AuditEventCategory.TRANSPORT_CHANGED ->
-            (if (current.transport == ConnectivityTransport.CELLULAR) "Mobile-data fallback: transport changed to cellular" else "Network transport changed to " + current.transport.name.lowercase()) to
-                "Transport changed from " + (previous?.transport?.name?.lowercase() ?: "unknown") + " to " + current.transport.name.lowercase() + " while remaining connected."
-        AuditEventCategory.INTERNET_REACHABILITY_LOST ->
-            "Internet reachability degraded on this device" to
-                "Android system validation reported no validated internet on the default network. One handset's signal is not an ISP-wide outage."
-        AuditEventCategory.INTERNET_REACHABILITY_RESTORED ->
-            "Internet reachability restored on this device" to
-                "Android system validation reports a validated internet connection again."
-        else -> "Connectivity observation" to "Unsupported connectivity category " + category.name
-    }
-
-    private const val KEY_CONNECTED = "conn_connected"
-    private const val KEY_TRANSPORT = "conn_transport"
-    private const val KEY_VALIDATED = "conn_validated"
-    private const val KEY_LAST_EVENT_AT = "conn_last_event_at"
-    private const val KEY_LAST_SUMMARY = "conn_last_summary"
 }
