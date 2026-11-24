@@ -28,9 +28,9 @@ Last verified: 2026-11-23, against source and executed test runs (device: Huawei
 ## 5. Test baseline (executed on 2026-11-21/23, not historical)
 
 - `:app:assembleDebug` — PASSED, exit 0 (includes llama.cpp native build)
-- `:app:testDebugUnitTest` — **79 passed, 0 failed**, exit 0 (12 suites)
+- `:app:testDebugUnitTest` — **87 passed, 0 failed**, exit 0 (14 suites)
 - `:app:lintDebug` — PASSED, exit 0
-- `:app:connectedDebugAndroidTest` (FIG-LX1) — **15 tests: 14 passed, 1 failed**, 0 skipped
+- `:app:connectedDebugAndroidTest` (FIG-LX1) — **16 tests: 15 passed, 1 failed**, 0 skipped
   - Sole failure: `AntaresAnalystEndToEndTest.importedAntaresLoadsAndReceivesAnalystQuestion` — pre-existing Compose 20s condition timeout, LLM area, frozen per project rule. Confirmed from the XML report; untouched.
   - Includes 5 Compose UI tests for the Discovery Results screen and 8 real-SQLite audit-integrity tests; `NativeLlmSmokeTest` passes.
 
@@ -51,8 +51,9 @@ Last verified: 2026-11-23, against source and executed test runs (device: Huawei
 | Audit hash chain | VERIFIED_WORKING (2026-11-20) | `addChainedAuditEvent`; device tests verify linkage/recomputation |
 | Scheduled monitoring (WorkManager, 15 min best-effort, retry cap 3, cancellation-safe, legacy self-termination, enabled flag, last-success/failure status, Settings toggle) | VERIFIED_WORKING (2026-11-21) | `monitoring/MonitoringWorker.kt`, `MonitoringAttemptPolicyTest` |
 | Notifications | PARTIALLY_IMPLEMENTED | `FindingNotifier.kt` — one channel, random IDs, no tap-to-evidence, no cooldown/quiet hours/sound options; permission requested at cold start without rationale |
+| Connectivity events (disconnect/restore, transport change incl. mobile fallback, internet validation loss/restore; flap hysteresis 10 s; handset-only wording; chained audit persistence) | VERIFIED_WORKING (2026-11-24) | `monitoring/ConnectivityEventMonitor.kt`, `ConnectivityTransitionPolicy.kt` + 8 JVM tests, device test `connectivityTransitionsPersistAsChainedAuditEvents`; process-lifetime only (records while the app process is alive) |
 | Foreground monitoring service (Mode B) | NOT_IMPLEMENTED | — |
-| Connectivity events (disconnect/reachability/mobile fallback) | NOT_IMPLEMENTED | — |
+| Connectivity events in background (no app process) | NOT_IMPLEMENTED | `registerDefaultNetworkCallback` is process-bound; documented limitation |
 | Post-scan results screen | VERIFIED_WORKING (2026-11-23) | Auto-navigates after successful manual scan only; coverage stats incl. 254-cap truncation warning; ownership vs security flags separated; historic-vs-current labels; 5 device-verified Compose tests |
 | Network map | NOT_IMPLEMENTED | — |
 | mDNS/SSDP enrichment | INTERFACE_ONLY | `NetworkDiscoveryProvider.kt`, `NetworkInventoryAdapter` — no implementations or call sites |
@@ -71,7 +72,7 @@ All P0 audit-integrity defects from Sprint 1 are **closed and device-verified** 
 
 1. ~~Post-scan results flow~~ — done 2026-11-23.
 2. Foreground monitoring mode + monitoring state machine (STOPPED/ACTIVE/DEGRADED/…) missing.
-3. Connectivity event detection and audit persistence missing.
+3. ~~Connectivity event detection and audit persistence~~ — done 2026-11-24 (process-lifetime limitation documented).
 4. Notifications lack channels-by-severity, cooldowns, quiet hours, tap-to-evidence, sound options; alerts only evaluated on manual scans.
 
 ## 9. Battery/performance risks

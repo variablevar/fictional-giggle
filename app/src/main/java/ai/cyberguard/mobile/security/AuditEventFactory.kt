@@ -78,6 +78,39 @@ object AuditEventFactory {
         evidenceQuality = AuditEvidenceQuality.REPORTED
     )
 
+    /**
+     * Records a handset connectivity transition observed via ConnectivityManager.
+     * Handset evidence never proves a router or ISP-wide outage.
+     */
+    fun connectivity(
+        category: AuditEventCategory,
+        summary: String,
+        details: String,
+        now: Long = System.currentTimeMillis()
+    ) = SecurityAuditEventEntity(
+        eventId = UUID.randomUUID().toString(),
+        idempotencyKey = "connectivity:" + category.name + ":" + now,
+        category = category,
+        severity = when (category) {
+            AuditEventCategory.CONNECTIVITY_LOST, AuditEventCategory.INTERNET_REACHABILITY_LOST -> AuditSeverity.MEDIUM
+            AuditEventCategory.MONITORING_CHECK_FAILED -> AuditSeverity.MEDIUM
+            else -> AuditSeverity.INFO
+        },
+        eventTime = now, recordedAt = now,
+        sourceType = "ConnectivityManager",
+        actorType = AuditActorType.SYSTEM,
+        action = category.name,
+        outcome = when (category) {
+            AuditEventCategory.CONNECTIVITY_RESTORED, AuditEventCategory.INTERNET_REACHABILITY_RESTORED -> AuditOutcome.SUCCESS
+            AuditEventCategory.CONNECTIVITY_LOST, AuditEventCategory.INTERNET_REACHABILITY_LOST,
+            AuditEventCategory.MONITORING_CHECK_FAILED -> AuditOutcome.FAILURE
+            else -> AuditOutcome.UNKNOWN
+        },
+        summary = summary.take(500),
+        details = details.take(1500),
+        evidenceQuality = AuditEvidenceQuality.OBSERVED
+    )
+
     fun hash(event: SecurityAuditEventEntity, previousHash: String?): String {
         val canonical = listOf(event.eventId, event.schemaVersion, event.category, event.severity,
             event.eventTime, event.sourceType, event.sourceRecordId, event.action, event.outcome,

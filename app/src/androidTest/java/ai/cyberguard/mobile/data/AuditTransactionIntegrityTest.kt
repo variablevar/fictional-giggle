@@ -165,6 +165,33 @@ class AuditTransactionIntegrityTest {
         }
     }
 
+    @Test fun connectivityTransitionsPersistAsChainedAuditEvents() = runBlocking {
+        val lost = AuditEventFactory.connectivity(
+            AuditEventCategory.CONNECTIVITY_LOST,
+            "Network disconnected on this device",
+            "Device-level evidence only; not proof of a router or ISP outage.",
+            now = 100L
+        )
+        val restored = AuditEventFactory.connectivity(
+            AuditEventCategory.CONNECTIVITY_RESTORED,
+            "Network connectivity restored on this device (wifi)",
+            "The handset regained a default network.",
+            now = 200L
+        )
+        assertTrue(dao.addChainedAuditEvent(lost) > 0)
+        assertTrue(dao.addChainedAuditEvent(restored) > 0)
+
+        val stored = dao.auditEventList()
+        assertEquals(
+            listOf(AuditEventCategory.CONNECTIVITY_LOST, AuditEventCategory.CONNECTIVITY_RESTORED),
+            stored.map { it.category }
+        )
+        assertEquals(stored[0].eventHash, stored[1].previousHash)
+        assertEquals(AuditOutcome.FAILURE, stored[0].outcome)
+        assertEquals(AuditOutcome.SUCCESS, stored[1].outcome)
+        assertEquals(AuditEvidenceQuality.OBSERVED, stored[0].evidenceQuality)
+    }
+
     private fun asset() = AssetEntity(
         ipAddress = "192.168.1.2", firstSeen = 1L, lastSeen = 1L,
         status = AssetStatus.REACHABLE, discoveryMethod = "test"

@@ -15,7 +15,12 @@ import java.util.concurrent.TimeUnit
 
 enum class MonitoringAttemptDecision { RETRY, FAILURE }
 
-data class MonitoringStatus(val enabled: Boolean, val lastSuccessAt: Long, val lastFailure: String?)
+data class MonitoringStatus(
+    val enabled: Boolean,
+    val lastSuccessAt: Long,
+    val lastFailure: String?,
+    val lastConnectivityEvent: String? = null
+)
 
 /** Retry policy for scheduled monitoring. Pure so the decision is unit-testable. */
 object MonitoringAttemptPolicy {
@@ -31,6 +36,7 @@ class MonitoringStatusStore(context: Context) {
     val enabled: Boolean get() = prefs.getBoolean(KEY_ENABLED, false)
     val lastSuccessAt: Long get() = prefs.getLong(KEY_LAST_SUCCESS, 0L)
     val lastFailure: String? get() = prefs.getString(KEY_LAST_FAILURE, null)
+    val lastConnectivityEvent: String? get() = prefs.getString(KEY_LAST_CONNECTIVITY, null)
 
     fun setEnabled(value: Boolean) {
         prefs.edit().putBoolean(KEY_ENABLED, value).apply()
@@ -44,12 +50,13 @@ class MonitoringStatusStore(context: Context) {
         prefs.edit().putString(KEY_LAST_FAILURE, message.take(200)).apply()
     }
 
-    fun snapshot() = MonitoringStatus(enabled, lastSuccessAt, lastFailure)
+    fun snapshot() = MonitoringStatus(enabled, lastSuccessAt, lastFailure, lastConnectivityEvent)
 
     companion object {
         const val KEY_ENABLED = "monitoring_enabled"
         const val KEY_LAST_SUCCESS = "monitoring_last_success_at"
         const val KEY_LAST_FAILURE = "monitoring_last_failure"
+        const val KEY_LAST_CONNECTIVITY = "conn_last_summary"
     }
 }
 

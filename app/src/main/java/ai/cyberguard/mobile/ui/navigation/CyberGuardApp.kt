@@ -56,7 +56,7 @@ private val destinations = listOf(
         snackbarHost = { SnackbarHost(snackbar) }
     ) { padding ->
         NavHost(navController = nav, startDestination = "dashboard", modifier = Modifier.padding(padding)) {
-            composable("dashboard") { DashboardScreen(state, nav, importLogs, onShare = { scope.launch { shareReport(viewModel.report()) } }) }
+            composable("dashboard") { val monitoring by viewModel.monitoring.collectAsStateWithLifecycle(); LaunchedEffect(Unit) { viewModel.refreshMonitoringStatus() }; DashboardScreen(state, nav, importLogs, monitoring.lastConnectivityEvent, onShare = { scope.launch { shareReport(viewModel.report()) } }) }
             composable("devices") { DevicesScreen(state, nav) }
             composable("asset_changes") { AssetChangesScreen(viewModel, nav) }
             composable("posture") { PostureScreen(viewModel, nav) }
@@ -76,10 +76,10 @@ private val destinations = listOf(
     }
 }
 
-@Composable private fun DashboardScreen(state: ai.cyberguard.mobile.ui.viewmodel.SecurityUiState, nav: NavHostController, importLogs: () -> Unit, onShare: () -> Unit) {
+@Composable private fun DashboardScreen(state: ai.cyberguard.mobile.ui.viewmodel.SecurityUiState, nav: NavHostController, importLogs: () -> Unit, connectivity: String?, onShare: () -> Unit) {
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.md)) {
         item { Text(state.businessName, color = SecondaryText, style = MaterialTheme.typography.titleSmall) }
-        item { MonitoringStatusCard(state.scanning, state.lastScan) }
+        item { MonitoringStatusCard(state.scanning, state.lastScan, connectivity) }
         item { SectionHeader("Security overview") }
         item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
             CyberGuardMetricCard("Observed devices", state.assets.size.toString(), Cyan, Modifier.weight(1f)) { nav.navigate("devices") }
