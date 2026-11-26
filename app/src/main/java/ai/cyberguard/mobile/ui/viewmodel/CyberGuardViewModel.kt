@@ -31,14 +31,7 @@ import ai.cyberguard.mobile.security.SmartAlertRuleEngine
 import ai.cyberguard.mobile.security.AuditEventFactory
 import ai.cyberguard.mobile.security.analyst.BoundedResponseValidator
 import ai.cyberguard.mobile.security.analyst.DeterministicAnalyst
-import ai.cyberguard.mobile.security.analyst.EvidenceBoundedAnalyst
 import ai.cyberguard.mobile.security.analyst.RoomAnalystRepository
-import ai.cyberguard.mobile.security.analyst.LocalModelManager
-import ai.cyberguard.mobile.security.analyst.LocalModelState
-import ai.cyberguard.mobile.security.analyst.JniLocalLlmRuntime
-import ai.cyberguard.mobile.security.analyst.JniLlmInferenceProvider
-import ai.cyberguard.mobile.security.analyst.LlmInferenceProvider
-import ai.cyberguard.mobile.security.analyst.NotInstalledLlmProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
@@ -78,11 +71,6 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
         approvedScope = prefs.getString("approved_scope", "") ?: ""
     ))
     private val analystRepository = RoomAnalystRepository(dao)
-    private val modelManager = LocalModelManager(application)
-    private val mutableLocalModel = MutableStateFlow(modelManager.state())
-    val localModel: StateFlow<LocalModelState> = mutableLocalModel.asStateFlow()
-    private val localRuntime = JniLocalLlmRuntime()
-    @Volatile private var llmProvider: LlmInferenceProvider = NotInstalledLlmProvider
     private val analystRequestCoordinator = AnalystRequestCoordinator()
     val analystRequest: StateFlow<AnalystRequestState> = analystRequestCoordinator.current
     private val activeAnalystSession = MutableStateFlow<Long?>(null)
@@ -229,7 +217,7 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
         if (activeAnalystSession.value != null && incidentId == activeAnalystIncident.value) return@launch
         val now = System.currentTimeMillis()
         activeAnalystIncident.value = incidentId
-        activeAnalystSession.value = dao.createAnalystSession(AnalystSessionEntity(incidentId = incidentId, title = if (incidentId == null) "Security Analyst" else "Incident investigation", createdAt = now, updatedAt = now))
+        activeAnalystSession.value = dao.createAnalystSession(AnalystSessionEntity(incidentId = incidentId, title = if (incidentId == null) "Security Investigation" else "Incident investigation", createdAt = now, updatedAt = now))
     }
 
     fun askAnalyst(question: String) = viewModelScope.launch(Dispatchers.IO) {
@@ -238,13 +226,13 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
         if (activeAnalystSession.value == null) {
             val now = System.currentTimeMillis()
             activeAnalystSession.value = dao.createAnalystSession(
-                AnalystSessionEntity(createdAt = now, updatedAt = now)
+                AnalystSessionEntity(title = "Security Investigation", createdAt = now, updatedAt = now)
             )
         }
         val sessionId = activeAnalystSession.value ?: return@launch
-        val requestId = analystRequestCoordinator.tryStart(sessionId, llmProvider.availability)
+        val requestId = analystRequestCoordinator.tryStart(sessionId, "deterministic")
         if (requestId == null) {
-            mutable.update { current -> current.copy(error = "An Analyst request is already in progress.") }
+            mutable.update { current -> current.copy(error = "An investigation request is already in progress.") }
             return@launch
         }
 
@@ -260,9 +248,9 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
             )
             val context = analystRepository.context(activeAnalystIncident.value)
             check(analystRequestCoordinator.transition(requestId, AnalystExecutionStage.GENERATING))
-            val outcome = EvidenceBoundedAnalyst(provider = llmProvider)
-                .answerWithOutcome(question, context)
-            val response = outcome.response
+            val response = BoundedResponseValidator.validate(
+                DeterministicAnalyst().answer(question, context), context
+            )
             check(analystRequestCoordinator.transition(requestId, AnalystExecutionStage.PERSISTING))
             dao.addAnalystMessage(
                 AnalystMessageEntity(
@@ -274,11 +262,11 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
                         it.sourceType + ":" + it.recordId
                     },
                     createdAt = System.currentTimeMillis(),
-                    origin = outcome.origin
+                    origin = AnalystResponseOrigin.DETERMINISTIC
                 )
             )
             dao.touchAnalystSession(sessionId, System.currentTimeMillis())
-            check(analystRequestCoordinator.recordResponseOrigin(requestId, outcome.origin))
+            check(analystRequestCoordinator.recordResponseOrigin(requestId, AnalystResponseOrigin.DETERMINISTIC))
             analystRequestCoordinator.finish(requestId, AnalystExecutionStage.COMPLETED)
         } catch (cancelled: CancellationException) {
             analystRequestCoordinator.finish(
@@ -304,11 +292,11 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
     fun newAnalystConversation() = viewModelScope.launch(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         activeAnalystIncident.value = null
-        activeAnalystSession.value = dao.createAnalystSession(AnalystSessionEntity(createdAt = now, updatedAt = now))
+        activeAnalystSession.value = dao.createAnalystSession(AnalystSessionEntity(title = "Security Investigation", createdAt = now, updatedAt = now))
     }
 
     fun renameActiveAnalystConversation(title: String) = viewModelScope.launch(Dispatchers.IO) {
-        activeAnalystSession.value?.let { dao.renameAnalystSession(it, title.trim().ifBlank { "Security Analyst" }, System.currentTimeMillis()) }
+        activeAnalystSession.value?.let { dao.renameAnalystSession(it, title.trim().ifBlank { "Security Investigation" }, System.currentTimeMillis()) }
     }
 
     fun clearActiveAnalystConversation() = viewModelScope.launch(Dispatchers.IO) {
@@ -321,40 +309,6 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
         dao.deleteAnalystSession(id)
         activeAnalystSession.value = null
         activeAnalystIncident.value = null
-    }
-
-    fun importLocalModel(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
-        runCatching { modelManager.importModel(uri) }
-            .onSuccess { mutableLocalModel.value = it; mutable.update { current -> current.copy(error = null) } }
-            .onFailure { error -> mutable.update { current -> current.copy(error = "Model import failed: ${error.message ?: "unknown error"}") } }
-    }
-
-    fun activateLocalModel() = viewModelScope.launch(Dispatchers.IO) {
-        val path = modelManager.installedModelPath()
-        if (path == null) {
-            mutable.update { current -> current.copy(error = "Import a verified GGUF model before loading Local AI.") }
-            return@launch
-        }
-        val loaded = localRuntime.load(path, contextTokens = 512, threads = 2)
-        if (loaded.isSuccess) {
-            llmProvider = JniLlmInferenceProvider(localRuntime)
-            mutableLocalModel.update { it.copy(runtimeAvailable = true, message = "Local AI loaded; evidence remains independently validated.") }
-        } else {
-            llmProvider = NotInstalledLlmProvider
-            mutable.update { current -> current.copy(error = "Local AI load failed: ${loaded.exceptionOrNull()?.message}") }
-        }
-    }
-
-    fun unloadLocalModel() = viewModelScope.launch(Dispatchers.IO) {
-        localRuntime.unload()
-        llmProvider = NotInstalledLlmProvider
-        mutableLocalModel.update { it.copy(runtimeAvailable = false, message = "Local AI unloaded. Rule-based analysis is active.") }
-    }
-
-    fun removeLocalModel() = viewModelScope.launch(Dispatchers.IO) {
-        localRuntime.unload()
-        llmProvider = NotInstalledLlmProvider
-        mutableLocalModel.value = modelManager.removeModel()
     }
 
     fun setTrusted(asset: AssetEntity, trusted: Boolean) = viewModelScope.launch(Dispatchers.IO) {

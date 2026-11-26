@@ -41,14 +41,14 @@ private val destinations = listOf(
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun CyberGuardApp(viewModel: CyberGuardViewModel, importLogs: () -> Unit, importModel: () -> Unit, shareReport: (String) -> Unit) {
+@Composable fun CyberGuardApp(viewModel: CyberGuardViewModel, importLogs: () -> Unit, shareReport: (String) -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     LaunchedEffect(state.error) { state.error?.let { scope.launch { snackbar.showSnackbar(it) } } }
     Scaffold(
-        topBar = { CenterAlignedTopAppBar(title = { Text("CYBERGUARD AI", fontWeight = FontWeight.Bold, color = Cyan) }, actions = { IconButton(onClick = { viewModel.openAnalyst(); nav.navigate("analyst") }) { Icon(Icons.Default.Chat, "Security Analyst") }; IconButton(onClick = { nav.navigate("settings") { launchSingleTop = true } }) { Icon(Icons.Default.Settings, "Settings") } }) },
+        topBar = { CenterAlignedTopAppBar(title = { Text("CYBERGUARD AI", fontWeight = FontWeight.Bold, color = Cyan) }, actions = { IconButton(onClick = { viewModel.openAnalyst(); nav.navigate("analyst") }) { Icon(Icons.Default.Chat, "Security Investigation") }; IconButton(onClick = { nav.navigate("settings") { launchSingleTop = true } }) { Icon(Icons.Default.Settings, "Settings") } }) },
         bottomBar = { NavigationBar(containerColor = Surface) { destinations.forEach { item ->
             val selected = nav.currentBackStackEntryAsState().value?.destination?.route == item.route
             NavigationBarItem(selected = selected, alwaysShowLabel = false, onClick = { nav.navigate(item.route) { launchSingleTop = true; popUpTo("dashboard") { saveState = true }; restoreState = true } }, icon = { Icon(item.icon, item.label, modifier = Modifier.size(CyberGuardSpacing.icon)) }, label = { Text(item.label, style = MaterialTheme.typography.labelSmall, maxLines = 1) })
@@ -66,7 +66,7 @@ private val destinations = listOf(
             composable("discovery_results/{id}") { entry -> DiscoveryResultsScreen(viewModel, entry.arguments?.getString("id")?.toLongOrNull(), nav) }
             composable("incidents") { IncidentsScreen(state, nav, viewModel) }
             composable("reports") { ReportsScreen(state, onShare = { scope.launch { shareReport(viewModel.report()) } }) }
-            composable("settings") { SettingsScreen(state, viewModel, importModel) }
+            composable("settings") { SettingsScreen(state, viewModel) }
             composable("analyst") { AnalystScreen(viewModel, nav) }
             composable("device/{id}") { entry -> DeviceDetail(state.assets.firstOrNull { it.id == entry.arguments?.getString("id")?.toLongOrNull() }, viewModel, nav) }
             composable("finding/{id}") { entry -> IncidentDetail(state.findings.firstOrNull { it.id == entry.arguments?.getString("id")?.toLongOrNull() }, nav) }
@@ -443,7 +443,7 @@ private val destinations = listOf(
                         Text(incident.status.name.lowercase().replace('_', ' '), color = Cyan, style = MaterialTheme.typography.labelMedium)
                         Text(incident.interpretation, color = SecondaryText, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         Row(horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
-                            TextButton(onClick = { viewModel.openAnalyst(incident.id); nav.navigate("analyst") }) { Text("Investigate with Analyst") }
+                            TextButton(onClick = { viewModel.openAnalyst(incident.id); nav.navigate("analyst") }) { Text("Investigate evidence") }
                             if (incident.status != IncidentStatus.INVESTIGATING) TextButton(onClick = { viewModel.updateIncidentStatus(incident, IncidentStatus.INVESTIGATING, "Operator began investigation") }) { Text("Investigate") }
                             if (incident.status != IncidentStatus.RESOLVED) TextButton(onClick = { viewModel.updateIncidentStatus(incident, IncidentStatus.RESOLVED, "Operator resolved incident") }) { Text("Resolve") }
                             if (incident.status != IncidentStatus.FALSE_POSITIVE) TextButton(onClick = { viewModel.updateIncidentStatus(incident, IncidentStatus.FALSE_POSITIVE, "Classified by operator") }) { Text("False positive") }
@@ -462,7 +462,6 @@ private val destinations = listOf(
 @Composable private fun AnalystScreen(viewModel: CyberGuardViewModel, nav: NavHostController) {
     val messages by viewModel.analystMessages.collectAsStateWithLifecycle()
     val conversations by viewModel.analystSessions.collectAsStateWithLifecycle()
-    val localModel by viewModel.localModel.collectAsStateWithLifecycle()
     var draft by rememberSaveable { mutableStateOf("") }
     var showHistory by rememberSaveable { mutableStateOf(false) }
     val suggestions = listOf("What security findings do we have?", "Which devices need ownership review?", "What is our monitoring coverage?")
@@ -470,8 +469,8 @@ private val destinations = listOf(
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") }
             Column(Modifier.weight(1f)) {
-                Text("Security Analyst", style = MaterialTheme.typography.titleLarge)
-                Text(if (localModel.runtimeAvailable) "Local AI · evidence-bounded" else "Rule-based offline analysis · local records only", style = MaterialTheme.typography.bodySmall, color = SecondaryText)
+                Text("Security Investigation", style = MaterialTheme.typography.titleLarge)
+                Text("Deterministic offline analysis · local records only", style = MaterialTheme.typography.bodySmall, color = SecondaryText)
             }
             IconButton(onClick = { viewModel.newAnalystConversation() }) { Icon(Icons.Default.Add, "New conversation") }
             IconButton(onClick = { viewModel.clearActiveAnalystConversation() }) { Icon(Icons.Default.DeleteSweep, "Clear messages") }
@@ -483,7 +482,7 @@ private val destinations = listOf(
             ElevatedCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
                     Text("Ask about evidence already stored on this phone.", style = MaterialTheme.typography.titleSmall)
-                    Text(localModel.message, style = MaterialTheme.typography.bodySmall, color = SecondaryText)
+                    Text("Answers are produced by deterministic rules over local audit, discovery and incident records — never by a generative model.", style = MaterialTheme.typography.bodySmall, color = SecondaryText)
                     suggestions.forEach { suggestion -> TextButton(onClick = { viewModel.askAnalyst(suggestion) }) { Text(suggestion) } }
                 }
             }
@@ -576,8 +575,7 @@ private val destinations = listOf(
     }
 }
 
-@Composable private fun SettingsScreen(state: ai.cyberguard.mobile.ui.viewmodel.SecurityUiState, viewModel: CyberGuardViewModel, importModel: () -> Unit) {
-    val localModel by viewModel.localModel.collectAsStateWithLifecycle()
+@Composable private fun SettingsScreen(state: ai.cyberguard.mobile.ui.viewmodel.SecurityUiState, viewModel: CyberGuardViewModel) {
     val monitoring by viewModel.monitoring.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { viewModel.refreshMonitoringStatus() }
     var name by rememberSaveable(state.businessName) { mutableStateOf(state.businessName) }
@@ -630,23 +628,6 @@ private val destinations = listOf(
             viewModel.committedConnectivityDescription()?.let { Text("Last observed network: " + it, color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
             monitoring.lastConnectivityEvent?.let { Text("Last connectivity event: " + it, color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
             monitoring.lastFailure?.let { Text(it, color = Critical, style = MaterialTheme.typography.bodySmall) }
-        } } }
-        item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
-            Text("Local AI model", style = MaterialTheme.typography.titleSmall)
-            Text(localModel.message, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
-            if (localModel.modelName != null) {
-                Text(localModel.modelName + " · " + (localModel.sizeBytes / (1024 * 1024)) + " MiB", fontFamily = TechnicalFont, style = MaterialTheme.typography.bodySmall)
-                Text("SHA-256: " + localModel.sha256, fontFamily = TechnicalFont, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                if (localModel.runtimeAvailable) {
-                    OutlinedButton(onClick = { viewModel.unloadLocalModel() }) { Text("Unload Local AI") }
-                } else {
-                    Button(onClick = { viewModel.activateLocalModel() }) { Text("Load Local AI") }
-                }
-                OutlinedButton(onClick = { viewModel.removeLocalModel() }) { Text("Remove local model") }
-            } else {
-                Button(onClick = importModel, enabled = localModel.supportedAbi) { Text("Import verified GGUF model") }
-            }
-            Text("Only an operator-supplied GGUF file is accepted. This build does not include a native inference engine; importing a model never replaces evidence-grounded rule-based analysis.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
         } } }
         item { NetworkCoverageCard() }
     }

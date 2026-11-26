@@ -46,10 +46,8 @@ No location, Wi-Fi scan, root, VPN, storage, or packet-capture permissions are r
 
 Typography continues to use the system sans-serif/monospace fallback role system. The requested bundled Plus Jakarta Sans, DM Sans, and JetBrains Mono font binaries are not included because no trusted binary-download resource is available through this IDE file-editing environment. Add verified font files and OFL licence notices under app/src/main/res/font before changing the named FontFamily roles.
 
-## Sprint 6 local-AI boundary
+## Sprint 6/7 note — LLM removal (2026-11-24)
 
-- The app now accepts an operator-selected `.gguf` file through Android's Storage Access Framework, checks the `GGUF` header, copies it to app-private storage, and stores a SHA-256 integrity hash. The model can be removed from Settings without affecting Analyst conversations or deterministic analysis.
-- Imported models do **not** imply that Local AI is active. This build has no bundled native GGUF runtime or verified model, so the Analyst remains rule-based and displays that state explicitly.
-- To add genuine local inference, integrate a pinned ARM64 `llama.cpp` JNI build, load only the verified private GGUF path, implement streaming/cancellation and bounded token generation in `LlmInferenceProvider`, then benchmark on the target low-cost device. Do not enable the Local AI label before an actual inference test succeeds.
+CyberGuard **no longer includes any LLM functionality**. The GGUF import flow, Antares/llama.cpp JNI runtime, native CMake build and inference tests were removed (see `docs/LLM_REMOVAL_AUDIT.md`). The Security Investigation feature is deterministic-only, running over local audit, discovery and incident records. Historical analyst conversation records remain in the database and stay readable.
 
 See [architecture documentation](docs/architecture.md) and [Compose UI architecture](docs/ui-architecture.md).

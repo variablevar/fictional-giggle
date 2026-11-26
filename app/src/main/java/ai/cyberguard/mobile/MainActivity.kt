@@ -19,9 +19,6 @@ class MainActivity : ComponentActivity() {
     private val importDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(viewModel::importEvents)
     }
-    private val importModelDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let(viewModel::importLocalModel)
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,7 +32,6 @@ class MainActivity : ComponentActivity() {
                 CyberGuardApp(
                     viewModel = viewModel,
                     importLogs = { importDocument.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                    importModel = { importModelDocument.launch(arrayOf("application/octet-stream", "application/gguf", "*/*")) },
                     shareReport = ::shareReport
                 )
             }

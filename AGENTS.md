@@ -17,7 +17,7 @@ The repository files are the source of truth — not prior chat reports. `docs/D
 
 ## Critical constraints
 
-- **LLM work is frozen.** Do not modify Antares, llama.cpp, JNI, model management, prompts or Analyst inference code. The `AntaresAnalystEndToEndTest` Compose-timeout failure is pre-existing; never widen timeouts or touch that test to get a green suite.
+- **CyberGuard does not include LLM inference.** Do not reintroduce local/cloud LLMs, GGUF model handling, llama.cpp, Antares inference or JNI inference dependencies without explicit owner approval. Preserve deterministic cybersecurity analysis and historical investigation records. The `AnalystResponseOrigin` enum (incl. legacy `ANTARES_LOCAL`/`FALLBACK` values) is retained only so historical `analyst_*` rows remain readable — do not delete it without an explicit migration plan.
 - Do not rebuild the project from scratch. No destructive Room migrations; preserve historical audit records and existing app data.
 - Never scan without explicit operator authorisation; never exceed the approved scope; preserve bounded concurrency and cancellation.
 - An unrooted phone cannot passively inspect LAN traffic — never claim complete visibility, never fabricate MAC addresses, topology, OS, manufacturer or identity evidence.
@@ -45,6 +45,6 @@ Run tasks separately and report real exit codes; don't hide failures behind pipe
 
 ## Housekeeping
 
-- Git is initialised; `third_party/llama.cpp` is a submodule pinned at `e574a17b062be51b98e239ccd3d3743e3d902333`. Commit after each verified sprint.
+- Git is initialised. Commit after each verified sprint. The llama.cpp submodule was removed on 2026-11-24 (see `docs/LLM_REMOVAL_AUDIT.md`); there is no native build anymore — no NDK/CMake required.
 - The IDE's AGP Upgrade Assistant previously broke the build silently (8.9.2→8.13.2). Reject or revert it; upgrades require a deliberate toolchain decision.
 - Missing AGENTS.md files in subdirectories are not errors — this root file is the only one.

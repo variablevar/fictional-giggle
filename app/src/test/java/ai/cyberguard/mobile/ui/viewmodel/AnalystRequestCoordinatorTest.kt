@@ -143,12 +143,12 @@ class AnalystRequestCoordinatorTest {
     @Test
     fun rejectedAdmissionPreservesActiveMetadata() {
         val coordinator = coordinator()
-        val requestId = coordinator.tryStart(12, "antares")!!
+        val requestId = coordinator.tryStart(12, "deterministic")!!
         val active = coordinator.current.value
 
         assertNull(coordinator.tryStart(13, "deterministic"))
         assertEquals(active, coordinator.current.value)
         assertEquals(requestId, coordinator.current.value.requestId)
-        assertEquals("antares", coordinator.current.value.provider)
+        assertEquals("deterministic", coordinator.current.value.provider)
     }
 }

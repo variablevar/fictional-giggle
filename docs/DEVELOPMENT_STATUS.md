@@ -25,14 +25,15 @@ Last verified: 2026-11-23, against source and executed test runs (device: Huawei
 - `room.schemaLocation` is configured; the v10 schema is exported at `app/schemas/ai.cyberguard.mobile.data.SecurityDatabase/10.json`. Historical v1–v9 schemas predate export and are unrecoverable from this repo, so full 1→10 `MigrationTestHelper` coverage is not possible; migration 4→5 has a JVM-level SQL test, and upgrade-from-old-schema testing remains a gap.
 - Audit ledger: `security_audit_events` with unique `eventId` + `idempotencyKey`; `@Transaction` wrappers with a `requireAuditInserted` guard ensure state transitions (device trust, smart-alert ack, incident status, accepted IDS events) cannot commit without their audit record — a conflict throws and rolls back. Hash-chain fields (`previousHash`/`eventHash`) are populated transactionally by `addChainedAuditEvent`; discovery lifecycle events (started/completed/failed/cancelled) are chained. `SCOPE_APPROVED` is declared but still never emitted.
 
-## 5. Test baseline (executed on 2026-11-21/23, not historical)
+## 5. Test baseline (executed 2026-11-24 after LLM removal; counts legitimately lower because inference tests were deleted)
 
-- `:app:assembleDebug` — PASSED, exit 0 (includes llama.cpp native build)
-- `:app:testDebugUnitTest` — **102 passed, 0 failed**, exit 0 (15 suites)
+- `:app:assembleDebug` — PASSED, exit 0 (from clean outputs; no NDK/CMake/native build remains)
+- `:app:testDebugUnitTest` — **95 passed, 0 failed**, exit 0 (15 suites; 15 inference-related JVM tests removed with the feature, 1 deterministic regression test added)
 - `:app:lintDebug` — PASSED, exit 0
-- `:app:connectedDebugAndroidTest` (FIG-LX1) — **23 tests: 22 passed, 1 failed**, 0 skipped
-  - Sole failure: `AntaresAnalystEndToEndTest.importedAntaresLoadsAndReceivesAnalystQuestion` — pre-existing Compose 20s condition timeout, LLM area, frozen per project rule. Confirmed from the XML report; untouched.
-  - Includes 5 Compose UI tests for the Discovery Results screen and 8 real-SQLite audit-integrity tests; `NativeLlmSmokeTest` passes.
+- Debug APK after removal: **18,600,856 bytes (~17.7 MiB)** vs 31,645,609 bytes before (−41%); packaged `.so` count 4 (all androidx) vs 6 (incl. ~13 MB llama/ggml)
+- `:app:connectedDebugAndroidTest` (FIG-LX1) — pending re-run after removal; previous baseline 23 tests (22 passed, 1 known Antares timeout — that test is now removed with its feature)
+  - Sole historical failure (pre-removal): `AntaresAnalystEndToEndTest.importedAntaresLoadsAndReceivesAnalystQuestion` — removed with the LLM feature on 2026-11-24.
+  - Includes 5 Compose UI tests for the Discovery Results screen and 8 real-SQLite audit-integrity tests.
 
 ## 6. Feature implementation matrix
 
@@ -62,8 +63,8 @@ Last verified: 2026-11-23, against source and executed test runs (device: Huawei
 | `SuricataHttpsConnector` | INTERFACE_ONLY (dead code) | no call site; no pairing UI |
 | CSV/JSONL export | INTERFACE_ONLY | `DiscoveryCoverageReport.exportCsv` has no UI call site; no audit export |
 | RoboShadow comparison tool | VERIFIED_WORKING | `DiscoveryCoverageDiagnostics.kt`, JVM tests |
-| Analyst (deterministic) + LLM/JNI | FROZEN — working, do not touch | `security/analyst/*`; known E2E timeout failure is pre-existing |
-| Settings text "this build does not include a native inference engine" | DEFECT (stale) | native lib builds and smoke test passes; text is outdated but in frozen LLM UI area — flagged, not changed |
+| Analyst / Security Investigation (deterministic-only after LLM removal) | VERIFIED_WORKING | `security/analyst/AnalystEngine.kt` (DeterministicAnalyst, evidence retrieval/validation); historical `analyst_*` rows and all origin enum values preserved; renamed "Security Investigation" in UI |
+| LLM inference (Antares, llama.cpp, GGUF, JNI, model import) | REMOVED (2026-11-24, owner decision) | see `docs/LLM_REMOVAL_AUDIT.md`; native build, submodule, inference code/tests deleted; no replacement framework |
 
 ## 7. P0 defects
 
@@ -106,6 +107,6 @@ All P0 audit-integrity defects from Sprint 1 are **closed and device-verified** 
 - **Limitations**: WorkManager periodic work is best-effort (Android may defer; OEM battery managers on Huawei may kill it). The foreground service is not a 24/7 guarantee — Android can still kill the process under memory pressure; START_STICKY restarts it when possible. Connectivity observation requires a live app process or the dedicated service. Handset connectivity evidence never proves a router or ISP-wide outage.
 - **Battery**: dedicated mode performs one bounded full-scope scan per interval (254 hosts × 4 ports max, 4-way concurrency); no scans happen merely to detect internet loss — validation state comes free from ConnectivityManager.
 
-## 12. Known pre-existing failure (kept separate per project rule)
+## 12. Removed feature note
 
-`AntaresAnalystEndToEndTest` — Compose condition timeout after 20 s waiting for "Local AI loaded…" (no model is imported in the test environment). Reproduced 2026-11-21. LLM work is frozen; not a regression from any sprint.
+LLM inference (Antares, llama.cpp, GGUF import, JNI) was permanently removed on 2026-11-24 by owner decision. See `docs/LLM_REMOVAL_AUDIT.md` for the full inventory, removed files and the database compatibility decision (schema stays v10; historical analyst records preserved). Do not reintroduce inference without explicit owner approval.
