@@ -56,8 +56,8 @@ private val destinations = listOf(
         snackbarHost = { SnackbarHost(snackbar) }
     ) { padding ->
         NavHost(navController = nav, startDestination = "dashboard", modifier = Modifier.padding(padding)) {
-            composable("dashboard") { val monitoring by viewModel.monitoring.collectAsStateWithLifecycle(); LaunchedEffect(Unit) { viewModel.refreshMonitoringStatus() }; DashboardScreen(state, nav, importLogs, monitoring.lastConnectivityEvent, if (monitoring.enabled) monitoring.engineState.name.lowercase().replace('_', ' ') + " (" + monitoring.mode.name.lowercase() + ")" else null, onShare = { scope.launch { shareReport(viewModel.report()) } }) }
-            composable("devices") { DevicesScreen(state, nav) }
+            composable("dashboard") { val monitoring by viewModel.monitoring.collectAsStateWithLifecycle(); val online by viewModel.currentlyObservedIps.collectAsStateWithLifecycle(); LaunchedEffect(Unit) { viewModel.refreshMonitoringStatus() }; DashboardScreen(state, nav, importLogs, monitoring.lastConnectivityEvent, if (monitoring.enabled) monitoring.engineState.name.lowercase().replace('_', ' ') + " (" + monitoring.mode.name.lowercase() + ")" else null, online.size, onShare = { scope.launch { shareReport(viewModel.report()) } }) }
+            composable("devices") { val online by viewModel.currentlyObservedIps.collectAsStateWithLifecycle(); DevicesScreen(state, nav, online) }
             composable("asset_changes") { AssetChangesScreen(viewModel, nav) }
             composable("posture") { PostureScreen(viewModel, nav) }
             composable("smart_alerts") { SmartAlertsScreen(viewModel, nav) }
@@ -76,15 +76,16 @@ private val destinations = listOf(
     }
 }
 
-@Composable private fun DashboardScreen(state: ai.cyberguard.mobile.ui.viewmodel.SecurityUiState, nav: NavHostController, importLogs: () -> Unit, connectivity: String?, engine: String?, onShare: () -> Unit) {
+@Composable private fun DashboardScreen(state: ai.cyberguard.mobile.ui.viewmodel.SecurityUiState, nav: NavHostController, importLogs: () -> Unit, connectivity: String?, engine: String?, onlineCount: Int, onShare: () -> Unit) {
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.md)) {
         item { Text(state.businessName, color = SecondaryText, style = MaterialTheme.typography.titleSmall) }
         item { MonitoringStatusCard(state.scanning, state.lastScan, connectivity, engine) }
         item { SectionHeader("Security overview") }
         item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
-            CyberGuardMetricCard("Observed devices", state.assets.size.toString(), Cyan, Modifier.weight(1f)) { nav.navigate("devices") }
+            CyberGuardMetricCard("Online in latest check", onlineCount.toString(), Cyan, Modifier.weight(1f)) { nav.navigate("devices") }
             CyberGuardMetricCard("New devices", state.findings.count { it.type == FindingType.NEW_DEVICE }.toString(), Amber, Modifier.weight(1f)) { nav.navigate("incidents") }
         } }
+        item { Text(state.assets.size.toString() + " recorded asset(s) retained in the local inventory for record-keeping; the count above shows only endpoints that responded in the latest completed check.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
         item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
             CyberGuardMetricCard("Open findings", state.findings.size.toString(), Critical, Modifier.weight(1f)) { nav.navigate("incidents") }
             CyberGuardMetricCard("IDS alerts", state.events.size.toString(), Purple, Modifier.weight(1f)) { nav.navigate("incidents") }
@@ -103,12 +104,13 @@ private val destinations = listOf(
     }
 }
 
-@Composable private fun DevicesScreen(state: ai.cyberguard.mobile.ui.viewmodel.SecurityUiState, nav: NavHostController) {
+@Composable private fun DevicesScreen(state: ai.cyberguard.mobile.ui.viewmodel.SecurityUiState, nav: NavHostController, onlineIps: Set<String>) {
     var filter by rememberSaveable { mutableStateOf("All") }
-    val choices = listOf("All", "Trusted", "Review", "Recent", "Not observed")
-    val filtered = state.assets.filter { asset -> when (filter) { "Trusted" -> asset.trusted; "Review" -> !asset.trusted; "Recent" -> asset.status == AssetStatus.REACHABLE; "Not observed" -> asset.status == AssetStatus.NOT_OBSERVED; else -> true } }
+    val choices = listOf("All", ai.cyberguard.mobile.security.AssetInventoryFilter.ONLINE, "Trusted", "Review", "Recent", "Not observed")
+    val filtered = ai.cyberguard.mobile.security.AssetInventoryFilter.apply(filter, state.assets, onlineIps)
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
         item { SectionHeader("Asset inventory") }
+        item { Text("All recorded observations are retained for record-keeping. \"Online\" shows only endpoints that responded in the latest completed check.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
         item { OutlinedButton(onClick = { nav.navigate("asset_changes") }, modifier = Modifier.fillMaxWidth()) { Text("View asset changes") } }
         item { ScrollableTabRow(selectedTabIndex = choices.indexOf(filter)) { choices.forEachIndexed { index, title -> Tab(selected = filter == title, onClick = { filter = title }, text = { Text(title) }) } } }
         if (filtered.isEmpty()) item { EmptyState("No matching assets", "Assets appear after an approved discovery run.") }

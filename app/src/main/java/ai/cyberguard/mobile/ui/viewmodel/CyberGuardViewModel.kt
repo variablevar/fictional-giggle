@@ -91,6 +91,19 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
     val monitoring: StateFlow<MonitoringStatus> = mutableMonitoring.asStateFlow()
     private val mutableCompletedDiscoverySession = MutableStateFlow<Long?>(null)
     val completedDiscoverySession: StateFlow<Long?> = mutableCompletedDiscoverySession.asStateFlow()
+    /** IPs with a positive TCP response in the latest completed, fully recorded check. Not "all known devices". */
+    val currentlyObservedIps: StateFlow<Set<String>> = dao.sessions()
+        .map { sessions -> sessions.firstOrNull { it.status == DiscoveryStatus.COMPLETED && it.observationsComplete } }
+        .distinctUntilChanged()
+        .flatMapLatest { session ->
+            if (session == null) flowOf(emptySet())
+            else flow {
+                emit(dao.discoveryObservations(session.id).asSequence()
+                    .filter { it.attempted && it.positivelyObserved }
+                    .mapTo(mutableSetOf()) { it.ipAddress })
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
     val postureSnapshots: StateFlow<List<SecurityPostureSnapshotEntity>> = dao.postureSnapshots()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val analystMessages: StateFlow<List<AnalystMessageEntity>> = activeAnalystSession.flatMapLatest { id ->

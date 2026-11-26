@@ -28,10 +28,10 @@ Last verified: 2026-11-23, against source and executed test runs (device: Huawei
 ## 5. Test baseline (executed 2026-11-24 after LLM removal; counts legitimately lower because inference tests were deleted)
 
 - `:app:assembleDebug` — PASSED, exit 0 (from clean outputs; no NDK/CMake/native build remains)
-- `:app:testDebugUnitTest` — **95 passed, 0 failed**, exit 0 (15 suites; 15 inference-related JVM tests removed with the feature, 1 deterministic regression test added)
+- `:app:testDebugUnitTest` — **98 passed, 0 failed**, exit 0 (16 suites; 15 inference-related JVM tests removed with the feature, deterministic regression + inventory-filter tests added)
 - `:app:lintDebug` — PASSED, exit 0
 - Debug APK after removal: **18,600,856 bytes (~17.7 MiB)** vs 31,645,609 bytes before (−41%); packaged `.so` count 4 (all androidx) vs 6 (incl. ~13 MB llama/ggml)
-- `:app:connectedDebugAndroidTest` (FIG-LX1) — pending re-run after removal; previous baseline 23 tests (22 passed, 1 known Antares timeout — that test is now removed with its feature)
+- `:app:connectedDebugAndroidTest` (FIG-LX1) — **21 tests: 21 passed, 0 failed** (2026-11-26). The Antares E2E and native smoke tests were removed with the LLM feature; no remaining failures.
   - Sole historical failure (pre-removal): `AntaresAnalystEndToEndTest.importedAntaresLoadsAndReceivesAnalystQuestion` — removed with the LLM feature on 2026-11-24.
   - Includes 5 Compose UI tests for the Discovery Results screen and 8 real-SQLite audit-integrity tests.
 
@@ -42,7 +42,7 @@ Last verified: 2026-11-23, against source and executed test runs (device: Huawei
 | Authorised bounded TCP discovery (RFC1918 /16–/30, ports 22/80/443/445, 4-way concurrency, batch persistence, cancel/fail audit) | VERIFIED_WORKING | `security/NetworkDiscovery.kt`, `DiscoveryExecutionPolicy.kt`; device test `completedDiscoveryAuditsStartedAndCompletedInChainOrder` |
 | 254-host enumeration cap | VERIFIED LIMITATION | `SecurityAnalysis.kt:21` — larger approved scopes are silently truncated; coverage stats record only what was checked |
 | Scope approval audit event | NOT_IMPLEMENTED | `AuditEventCategory.SCOPE_APPROVED` never emitted |
-| Asset inventory + audited trust labelling | VERIFIED_WORKING | `SecurityDatabase.kt:256`, device tests |
+| Asset inventory + audited trust labelling | VERIFIED_WORKING | `SecurityDatabase.kt:256`, device tests. Dashboard "Online in latest check" counts only endpoints with a positive response in the latest completed session; full history retained in DB and inventory (2026-11-26 fix) |
 | Asset change detection (strict comparability, baseline) | VERIFIED_WORKING | `AssetChangeDetector.kt`, 13 JVM tests |
 | Findings (new/service-change/missing, honest wording) | VERIFIED_WORKING | `NetworkDiscovery.kt` |
 | Suricata EVE import, dedupe, incident correlation, audited atomic insert | VERIFIED_WORKING | `SecurityAnalysis.kt`, `SecurityDatabase.kt:283`, device tests |
