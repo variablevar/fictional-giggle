@@ -42,6 +42,14 @@ kapt {
     }
 }
 
+configurations.all {
+    resolutionStrategy {
+        // room-testing's schema parser needs json+core aligned; a strict 1.6.3 core
+        // constraint from the dependency graph otherwise breaks MigrationTestHelper.
+        force("org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.8.1")
+    }
+}
+
 dependencies {
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
@@ -67,5 +75,8 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.room:room-testing:2.8.5")
+    // Aligns MigrationTestHelper's schema parser: a strict 1.6.3 core constraint otherwise
+    // mixes with json 1.8.1 and breaks with AbstractMethodError on device.
+    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

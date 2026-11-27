@@ -1,6 +1,6 @@
 # CyberGuard AI — Development Status
 
-Last verified: 2026-11-23, against source and executed test runs (device: Huawei FIG-LX1, Android 9/API 28).
+Last verified: 2026-11-27, against source and executed test runs (device: Huawei FIG-LX1, Android 9/API 28).
 
 ## 1. Repository and Git status
 
@@ -31,7 +31,7 @@ Last verified: 2026-11-23, against source and executed test runs (device: Huawei
 - `:app:testDebugUnitTest` — **106 passed, 0 failed**, exit 0 (18 suites; Sprint 5 added ARP/OUI/network-context + mDNS processor tests)
 - `:app:lintDebug` — PASSED, exit 0
 - Debug APK after removal: **18,600,856 bytes (~17.7 MiB)** vs 31,645,609 bytes before (−41%); packaged `.so` count 4 (all androidx) vs 6 (incl. ~13 MB llama/ggml)
-- `:app:connectedDebugAndroidTest` (FIG-LX1) — 2026-11-26: **21/21 passed**. 2026-11-27 Sprint 5 re-run: **BLOCKED** (`DeviceException: No connected devices` — phone unplugged mid-session); re-run on device before shipping Sprint 5 to users.
+- `:app:connectedDebugAndroidTest` — 2026-11-26 FIG-LX1 (Android 9): **21/21 passed**. 2026-11-27 Sony SOG06 (Android 14): **23/23 passed** — includes the `MigrationTestHelper` 10→11 test, mDNS persistence, connectivity recorder, dedicated-service lifecycle, DB reopen, results-screen Compose tests. A kotlinx-serialization 1.6.3/1.8.1 strict-constraint clash in room-testing was diagnosed and fixed via an aligned `force`. FIG-LX1 re-run pending (phone unplugged).
   - Sole historical failure (pre-removal): `AntaresAnalystEndToEndTest.importedAntaresLoadsAndReceivesAnalystQuestion` — removed with the LLM feature on 2026-11-24.
   - Includes 5 Compose UI tests for the Discovery Results screen and 8 real-SQLite audit-integrity tests.
 
@@ -58,9 +58,9 @@ Last verified: 2026-11-23, against source and executed test runs (device: Huawei
 | Connectivity events in background (no app process) | PARTIALLY_IMPLEMENTED | covered only while the dedicated service or app process is alive; no always-on guarantee by design |
 | Post-scan results screen | VERIFIED_WORKING (2026-11-23) | Auto-navigates after successful manual scan only; coverage stats incl. 254-cap truncation warning; ownership vs security flags separated; historic-vs-current labels; 5 device-verified Compose tests |
 | Network map | NOT_IMPLEMENTED | — |
-| mDNS/DNS-SD discovery (NsdManager, 10 service types, 5 s budget, ≤10 resolutions, multicast lock always released, self-reported provenance, hostname enrichment of known assets, **persisted per session in `mdns_advertisements` (schema v11), shown on the results screen**) | VERIFIED_WORKING (build/unit; device run BLOCKED — phone unplugged 2026-11-27) | `monitoring/MdnsDiscovery.kt`, `MdnsResultProcessorTest` (3 JVM tests), `MdnsAdvertisementPersistenceTest` (incl. real MigrationTestHelper 10→11) |
-| ARP-table MAC enrichment + OUI vendor (kernel ARP = genuine-communication evidence only; invalid IPs/multicast excluded; randomised/locally administered MACs never vendor-labelled; stored MAC never overwritten by IP reuse) | VERIFIED_WORKING (build/unit; device run BLOCKED) | `security/NetworkContextEnrichment.kt` (7 JVM tests), wired into `NetworkDiscovery.scan` |
-| Local network context (SSID/gateway/DNS/own IP + suggested scope chip on the Scan screen) | VERIFIED_WORKING (build/unit; device run BLOCKED) | `monitoring/LocalNetworkContextProvider.kt` |
+| mDNS/DNS-SD discovery (NsdManager, 10 service types, 5 s budget, ≤10 resolutions, multicast lock always released, self-reported provenance, hostname enrichment of known assets, **persisted per session in `mdns_advertisements` (schema v11), shown on the results screen**) | VERIFIED_WORKING (Sony SOG06, Android 14, 2026-11-27; FIG-LX1 re-run pending) | `monitoring/MdnsDiscovery.kt`, `MdnsResultProcessorTest` (3 JVM tests), `MdnsAdvertisementPersistenceTest` (incl. real MigrationTestHelper 10→11) |
+| ARP-table MAC enrichment + OUI vendor (kernel ARP = genuine-communication evidence only; invalid IPs/multicast excluded; randomised/locally administered MACs never vendor-labelled; stored MAC never overwritten by IP reuse) | VERIFIED_WORKING (Sony SOG06, Android 14, 2026-11-27; FIG-LX1 re-run pending) | `security/NetworkContextEnrichment.kt` (7 JVM tests), wired into `NetworkDiscovery.scan` |
+| Local network context (SSID/gateway/DNS/own IP + suggested scope chip on the Scan screen) | VERIFIED_WORKING (Sony SOG06, Android 14, 2026-11-27; FIG-LX1 re-run pending) | `monitoring/LocalNetworkContextProvider.kt` |
 | mDNS advertisements kept OUT of TCP observation tables | DESIGN | prevents false service-change churn in comparability |
 | Router inventory adapters | INTERFACE_ONLY | same |
 | `SuricataHttpsConnector` | INTERFACE_ONLY (dead code) | no call site; no pairing UI |
