@@ -360,6 +360,20 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
         dao.labelAssetWithAudit(asset.id, trusted, asset.userName, audit)
     }
 
+    /** Operator names a device and marks it as theirs; audited atomically with the label change. */
+    fun nameAsset(asset: AssetEntity, name: String) = viewModelScope.launch(Dispatchers.IO) {
+        val clean = name.trim().take(64)
+        if (clean.isEmpty()) return@launch
+        val audit = AuditEventFactory.operator(
+            category = AuditEventCategory.DEVICE_RENAMED,
+            action = "Named device and marked as the operator's",
+            target = "asset:" + asset.id,
+            previous = asset.userName ?: asset.hostname ?: asset.ipAddress,
+            current = clean
+        ).copy(assetId = asset.id, evidenceReference = "asset:" + asset.id)
+        dao.labelAssetWithAudit(asset.id, true, clean, audit)
+    }
+
     fun acknowledgeAssetChange(changeId: Long) = viewModelScope.launch(Dispatchers.IO) {
         dao.acknowledgeAssetChange(changeId)
     }

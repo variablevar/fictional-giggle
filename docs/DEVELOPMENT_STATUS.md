@@ -65,6 +65,7 @@ Last verified: 2026-11-27, against source and executed test runs (device: Huawei
 | Router inventory adapters | INTERFACE_ONLY | same |
 | `SuricataHttpsConnector` | INTERFACE_ONLY (dead code) | no call site; no pairing UI |
 | CSV/JSONL export | INTERFACE_ONLY | `DiscoveryCoverageReport.exportCsv` has no UI call site; no audit export |
+| Guided device naming ("Name your devices" — plain-English cards with vendor/service hints, audited name+trust via `labelAssetWithAudit`, entries from results screen and inventory) | VERIFIED_WORKING (build/unit; device run pending — phone disconnected) | `GuidedNamingContent` + `CyberGuardViewModel.nameAsset` (DEVICE_RENAMED audit), 4 Compose tests written |
 | Plain-English operator UX (one-tap "Check my business network" with auto-suggested range, plain consent with named network, plain results summary, coverage note in business language, technical detail behind Advanced) | VERIFIED_WORKING (Sony SOG06, 2026-11-27) | `security/PlainEnglishPresenter.kt` (7 JVM tests) + results/scan screens |
 | RoboShadow comparison tool | VERIFIED_WORKING | `DiscoveryCoverageDiagnostics.kt`, JVM tests |
 | Analyst / Security Investigation (deterministic-only after LLM removal) | VERIFIED_WORKING | `security/analyst/AnalystEngine.kt` (DeterministicAnalyst, evidence retrieval/validation); historical `analyst_*` rows and all origin enum values preserved; renamed "Security Investigation" in UI |

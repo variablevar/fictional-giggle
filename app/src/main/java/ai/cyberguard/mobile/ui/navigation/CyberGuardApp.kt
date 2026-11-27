@@ -68,6 +68,7 @@ private val destinations = listOf(
             composable("reports") { ReportsScreen(state, onShare = { scope.launch { shareReport(viewModel.report()) } }) }
             composable("settings") { SettingsScreen(state, viewModel) }
             composable("analyst") { AnalystScreen(viewModel, nav) }
+            composable("name_devices") { GuidedNamingScreen(state, viewModel, nav) }
             composable("device/{id}") { entry -> DeviceDetail(state.assets.firstOrNull { it.id == entry.arguments?.getString("id")?.toLongOrNull() }, viewModel, nav) }
             composable("finding/{id}") { entry -> IncidentDetail(state.findings.firstOrNull { it.id == entry.arguments?.getString("id")?.toLongOrNull() }, nav) }
             composable("incident_record/{id}") { entry -> CorrelatedIncidentDetail(state.incidents.firstOrNull { it.id == entry.arguments?.getString("id")?.toLongOrNull() }, nav) }
@@ -112,6 +113,9 @@ private val destinations = listOf(
         item { SectionHeader("Asset inventory") }
         item { Text("All recorded observations are retained for record-keeping. \"Online\" shows only endpoints that responded in the latest completed check.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
         item { OutlinedButton(onClick = { nav.navigate("asset_changes") }, modifier = Modifier.fillMaxWidth()) { Text("View asset changes") } }
+        if (state.assets.any { !it.trusted }) {
+            item { OutlinedButton(onClick = { nav.navigate("name_devices") }, modifier = Modifier.fillMaxWidth().testTag("name_devices_entry")) { Text("Name your devices (" + state.assets.count { !it.trusted } + " to name)") } }
+        }
         item { ScrollableTabRow(selectedTabIndex = choices.indexOf(filter)) { choices.forEachIndexed { index, title -> Tab(selected = filter == title, onClick = { filter = title }, text = { Text(title) }) } } }
         if (filtered.isEmpty()) item { EmptyState("No matching assets", "Assets appear after an approved discovery run.") }
         else items(filtered, key = { it.id }) { DeviceStatusCard(it) { nav.navigate("device/" + it.id) } }
@@ -380,7 +384,8 @@ private val destinations = listOf(
             onEndpointClick = { endpoint -> endpoint.assetId?.let { nav.navigate("device/" + it) } },
             onAssetChanges = { nav.navigate("asset_changes") },
             onFindings = { nav.navigate("incidents") },
-            onAudit = { nav.navigate("audit") }
+            onAudit = { nav.navigate("audit") },
+            onNameDevices = { nav.navigate("name_devices") }
         )
     }
 }
@@ -391,7 +396,8 @@ private val destinations = listOf(
     onEndpointClick: (EndpointResult) -> Unit,
     onAssetChanges: () -> Unit,
     onFindings: () -> Unit,
-    onAudit: () -> Unit
+    onAudit: () -> Unit,
+    onNameDevices: () -> Unit = {}
 ) {
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm), modifier = Modifier.testTag("discovery_results_list")) {
         item { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") } }
@@ -437,6 +443,10 @@ private val destinations = listOf(
             }
         }
         item { SectionHeader("Evidence") }
+        val needingNaming = results.endpoints.count { it.ownership == OwnershipReviewState.REVIEW_REQUIRED }
+        if (needingNaming > 0) {
+            item { QuickActionCard("Name your devices", needingNaming.toString() + " device(s) need naming so you recognise them later.", onNameDevices) }
+        }
         if (results.mdnsAdvertisements.isNotEmpty()) {
             item { SectionHeader("Advertised devices (mDNS)") }
             item { Text("Self-reported advertisements recorded for this check; not verified identity, never part of TCP scan comparability.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
@@ -688,6 +698,61 @@ private val destinations = listOf(
             monitoring.lastFailure?.let { Text(it, color = Critical, style = MaterialTheme.typography.bodySmall) }
         } } }
         item { NetworkCoverageCard() }
+    }
+}
+
+@Composable private fun GuidedNamingScreen(state: ai.cyberguard.mobile.ui.viewmodel.SecurityUiState, viewModel: CyberGuardViewModel, nav: NavHostController) {
+    val needingNaming = state.assets.filter { !it.trusted }
+    GuidedNamingContent(
+        devices = needingNaming,
+        onBack = { nav.popBackStack() },
+        onName = { asset, name -> viewModel.nameAsset(asset, name) }
+    )
+}
+
+@Composable internal fun GuidedNamingContent(
+    devices: List<AssetEntity>,
+    onBack: () -> Unit,
+    onName: (AssetEntity, String) -> Unit
+) {
+    val drafts = remember { mutableStateMapOf<Long, String>() }
+    LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
+        item { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") } }
+        item { SectionHeader("Name your devices") }
+        item { Text("Naming a device means \"this is mine\". It helps CyberGuard tell you when something unfamiliar appears later. It does not prove a device is safe.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        if (devices.isEmpty()) {
+            item { EmptyState("Everything is named", "New devices that appear later will show up here for naming.") }
+        } else {
+            items(devices, key = { it.id }) { asset ->
+                ElevatedCard(Modifier.fillMaxWidth().testTag("naming_" + asset.id)) {
+                    Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
+                        Text(asset.hostname ?: asset.ipAddress, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(
+                            listOfNotNull(
+                                asset.ipAddress,
+                                asset.classification?.removePrefix("Vendor (OUI): ")?.let { "looks like $it equipment" },
+                                asset.services.ifBlank { null }?.let { "answers on: $it" }
+                            ).joinToString(" · "),
+                            color = SecondaryText, style = MaterialTheme.typography.bodySmall
+                        )
+                        OutlinedTextField(
+                            value = drafts[asset.id] ?: "",
+                            onValueChange = { drafts[asset.id] = it.take(64) },
+                            modifier = Modifier.fillMaxWidth().testTag("naming_input_" + asset.id),
+                            placeholder = { Text("e.g. Bar till, office laptop, printer") },
+                            singleLine = true
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
+                            Button(
+                                onClick = { onName(asset, drafts[asset.id] ?: "") },
+                                enabled = !drafts[asset.id].isNullOrBlank(),
+                                modifier = Modifier.testTag("naming_confirm_" + asset.id)
+                            ) { Text("This is mine") }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
