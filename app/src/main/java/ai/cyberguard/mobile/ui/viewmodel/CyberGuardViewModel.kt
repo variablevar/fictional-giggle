@@ -89,6 +89,10 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
     private val monitoringStatusStore = MonitoringStatusStore(application)
     private val mutableMonitoring = MutableStateFlow(monitoringStatusStore.snapshot())
     val monitoring: StateFlow<MonitoringStatus> = mutableMonitoring.asStateFlow()
+    private val networkContextProvider = ai.cyberguard.mobile.monitoring.LocalNetworkContextProvider(application)
+    private val mdnsDiscovery = ai.cyberguard.mobile.monitoring.MdnsDiscovery(application)
+    private val mutableMdns = MutableStateFlow<List<ai.cyberguard.mobile.monitoring.MdnsAdvertisement>>(emptyList())
+    val mdnsAdvertisements: StateFlow<List<ai.cyberguard.mobile.monitoring.MdnsAdvertisement>> = mutableMdns.asStateFlow()
     private val mutableCompletedDiscoverySession = MutableStateFlow<Long?>(null)
     val completedDiscoverySession: StateFlow<Long?> = mutableCompletedDiscoverySession.asStateFlow()
     /** IPs with a positive TCP response in the latest completed, fully recorded check. Not "all known devices". */
@@ -173,6 +177,8 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
         else committed.transport.name.lowercase() + (if (committed.internetValidated) " · internet validated" else " · internet not validated")
     }
 
+    fun localNetworkContext() = networkContextProvider.current()
+
     fun setDedicatedIntervalMinutes(minutes: Long) {
         val bounded = minutes.coerceIn(
             DedicatedMonitoringService.MIN_INTERVAL_MINUTES,
@@ -205,6 +211,16 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
                 val result = withContext(Dispatchers.IO) { NetworkDiscovery(dao).scan(scope) }
                 val sessionChanges = dao.assetChangesForSession(result.sessionId)
                 dao.addSmartAlerts(SmartAlertRuleEngine.evaluateChanges(sessionChanges))
+                // Time-bounded mDNS enrichment: self-reported advertisements only; failures never fail the scan.
+                val advertisements = runCatching { mdnsDiscovery.discover() }.getOrDefault(emptyList())
+                mutableMdns.value = advertisements
+                advertisements.forEach { ad ->
+                    val ip = ad.host ?: return@forEach
+                    val asset = dao.asset(ip) ?: return@forEach
+                    if (asset.hostname.isNullOrBlank()) {
+                        dao.saveAsset(asset.copy(hostname = ai.cyberguard.mobile.monitoring.MdnsResultProcessor.advertisedNameToHostname(ad.name)))
+                    }
+                }
                 val notableChanges = sessionChanges.count {
                     it.category == AssetChangeCategory.NEW_OBSERVATION ||
                         it.category == AssetChangeCategory.SERVICE_OBSERVED

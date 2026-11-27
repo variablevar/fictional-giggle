@@ -263,6 +263,7 @@ private val destinations = listOf(
     var confirm by remember { mutableStateOf(false) }
     val scannerComparison by viewModel.scannerComparison.collectAsStateWithLifecycle()
     val completedSession by viewModel.completedDiscoverySession.collectAsStateWithLifecycle()
+    val mdnsAds by viewModel.mdnsAdvertisements.collectAsStateWithLifecycle()
     LaunchedEffect(completedSession) {
         completedSession?.let { sessionId ->
             viewModel.consumeCompletedDiscoveryNavigation()
@@ -271,6 +272,18 @@ private val destinations = listOf(
     }
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.md)) {
         item { SectionHeader("Authorised discovery") }
+        item {
+            val networkContext = remember(state.scanning) { viewModel.localNetworkContext() }
+            ElevatedCard(Modifier.fillMaxWidth().testTag("network_context_card")) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
+                Text("This device's network", style = MaterialTheme.typography.titleSmall)
+                Text("Wi-Fi: " + (networkContext.ssid ?: "not connected") + " · IP: " + (networkContext.ipAddress ?: "unknown"), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                Text("Gateway: " + (networkContext.gateway ?: "unknown") + " · DNS: " + networkContext.dnsServers.joinToString().ifBlank { "unknown" }, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                Text("Evidence about this handset's attachment only; it does not enumerate other LAN clients.", color = SecondaryText, style = MaterialTheme.typography.labelSmall)
+                networkContext.suggestedScope?.let { suggested ->
+                    AssistChip(onClick = { scope = suggested }, label = { Text("Use " + suggested + " (this network)") }, modifier = Modifier.testTag("suggested_scope_chip"))
+                }
+            } }
+        }
         item { Text("Only private /16–/30 scopes are accepted. Checks are rate-limited and limited to approved service ports; no packet capture or vulnerability scan occurs.", color = SecondaryText) }
         item {
             Text("Common private subnets", color = SecondaryText, style = MaterialTheme.typography.labelMedium)
@@ -290,6 +303,16 @@ private val destinations = listOf(
         item { OutlinedTextField(value = scope, onValueChange = { scope = it }, modifier = Modifier.fillMaxWidth().testTag("approved_subnet_input"), label = { Text("Approved private subnet") }, placeholder = { Text("192.168.1.0/24") }, singleLine = true) }
         item { Button(onClick = { confirm = true }, enabled = !state.scanning, modifier = Modifier.fillMaxWidth()) { Text(if (state.scanning) "Discovery running…" else "Approve and start discovery") } }
         item { state.lastScan?.let { ElevatedCard(Modifier.fillMaxWidth()) { Text(it, Modifier.padding(CyberGuardSpacing.card), style = MaterialTheme.typography.bodyMedium) } } }
+        if (mdnsAds.isNotEmpty()) {
+            item { SectionHeader("Advertised devices (mDNS)") }
+            item { Text("Self-reported mDNS/DNS-SD advertisements from the local network; they do not prove device identity.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+            items(mdnsAds, key = { it.name + it.serviceType + it.host }) { ad ->
+                ElevatedCard(Modifier.fillMaxWidth().testTag("mdns_" + ad.name)) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
+                    Text(ad.name, style = MaterialTheme.typography.titleSmall)
+                    Text(ad.serviceType.removeSuffix(".") + " · " + (ad.host ?: "address unresolved") + ":" + ad.port, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                } }
+            }
+        }
         item { SectionHeader("Scanner comparison") }
         item { Text("Paste RoboShadow's current-scan IPv4 addresses, one per line. Cached or advertised records are not treated as verified devices.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
         item { OutlinedTextField(value = roboShadowIps, onValueChange = { roboShadowIps = it }, modifier = Modifier.fillMaxWidth().testTag("roboshadow_ip_list"), label = { Text("RoboShadow current IPv4 list") }, minLines = 2) }

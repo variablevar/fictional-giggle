@@ -28,10 +28,10 @@ Last verified: 2026-11-23, against source and executed test runs (device: Huawei
 ## 5. Test baseline (executed 2026-11-24 after LLM removal; counts legitimately lower because inference tests were deleted)
 
 - `:app:assembleDebug` — PASSED, exit 0 (from clean outputs; no NDK/CMake/native build remains)
-- `:app:testDebugUnitTest` — **98 passed, 0 failed**, exit 0 (16 suites; 15 inference-related JVM tests removed with the feature, deterministic regression + inventory-filter tests added)
+- `:app:testDebugUnitTest` — **106 passed, 0 failed**, exit 0 (18 suites; Sprint 5 added ARP/OUI/network-context + mDNS processor tests)
 - `:app:lintDebug` — PASSED, exit 0
 - Debug APK after removal: **18,600,856 bytes (~17.7 MiB)** vs 31,645,609 bytes before (−41%); packaged `.so` count 4 (all androidx) vs 6 (incl. ~13 MB llama/ggml)
-- `:app:connectedDebugAndroidTest` (FIG-LX1) — **21 tests: 21 passed, 0 failed** (2026-11-26). The Antares E2E and native smoke tests were removed with the LLM feature; no remaining failures.
+- `:app:connectedDebugAndroidTest` (FIG-LX1) — 2026-11-26: **21/21 passed**. 2026-11-27 Sprint 5 re-run: **BLOCKED** (`DeviceException: No connected devices` — phone unplugged mid-session); re-run on device before shipping Sprint 5 to users.
   - Sole historical failure (pre-removal): `AntaresAnalystEndToEndTest.importedAntaresLoadsAndReceivesAnalystQuestion` — removed with the LLM feature on 2026-11-24.
   - Includes 5 Compose UI tests for the Discovery Results screen and 8 real-SQLite audit-integrity tests.
 
@@ -58,7 +58,10 @@ Last verified: 2026-11-23, against source and executed test runs (device: Huawei
 | Connectivity events in background (no app process) | PARTIALLY_IMPLEMENTED | covered only while the dedicated service or app process is alive; no always-on guarantee by design |
 | Post-scan results screen | VERIFIED_WORKING (2026-11-23) | Auto-navigates after successful manual scan only; coverage stats incl. 254-cap truncation warning; ownership vs security flags separated; historic-vs-current labels; 5 device-verified Compose tests |
 | Network map | NOT_IMPLEMENTED | — |
-| mDNS/SSDP enrichment | INTERFACE_ONLY | `NetworkDiscoveryProvider.kt`, `NetworkInventoryAdapter` — no implementations or call sites |
+| mDNS/DNS-SD discovery (NsdManager, 10 service types, 5 s budget, ≤10 resolutions, multicast lock always released, self-reported provenance, hostname enrichment of known assets) | VERIFIED_WORKING (build/unit; device run BLOCKED — phone unplugged 2026-11-27) | `monitoring/MdnsDiscovery.kt`, `MdnsResultProcessorTest` (3 JVM tests) |
+| ARP-table MAC enrichment + OUI vendor (kernel ARP = genuine-communication evidence only; curated IANA prefixes; unknown stays unknown) | VERIFIED_WORKING (build/unit; device run BLOCKED) | `security/NetworkContextEnrichment.kt` (5 JVM tests), wired into `NetworkDiscovery.scan` |
+| Local network context (SSID/gateway/DNS/own IP + suggested scope chip on the Scan screen) | VERIFIED_WORKING (build/unit; device run BLOCKED) | `monitoring/LocalNetworkContextProvider.kt` |
+| mDNS advertisements kept OUT of TCP observation tables | DESIGN | prevents false service-change churn in comparability |
 | Router inventory adapters | INTERFACE_ONLY | same |
 | `SuricataHttpsConnector` | INTERFACE_ONLY (dead code) | no call site; no pairing UI |
 | CSV/JSONL export | INTERFACE_ONLY | `DiscoveryCoverageReport.exportCsv` has no UI call site; no audit export |

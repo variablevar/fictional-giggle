@@ -35,7 +35,8 @@ internal data class HostProbeResult(
 class NetworkDiscovery(
     private val dao: SecurityDao,
     private val probe: suspend (String, Int) -> Boolean = { host, port -> tcpProbe(host, port) },
-    private val hostProvider: (String) -> List<String> = { NetworkScopeValidator.hosts(it) }
+    private val hostProvider: (String) -> List<String> = { NetworkScopeValidator.hosts(it) },
+    private val arpTable: () -> Map<String, String> = { ArpTable.read() }
 ) {
     private val ports = listOf(22 to "ssh", 80 to "http", 443 to "https", 445 to "smb")
     private val discoveryMethod = "Approved bounded TCP check"
@@ -82,6 +83,7 @@ class NetworkDiscovery(
             var newAssets = 0
             var serviceChanges = 0
 
+            val arp = arpTable()
             positiveEndpoints.forEach { ip ->
                 val old = previous[ip]
                 val servicePorts = allObservations.filter { it.ipAddress == ip && it.positivelyObserved }
@@ -89,9 +91,10 @@ class NetworkDiscovery(
                     .toSet()
                 val services = ports.filter { it.first in servicePorts }.map { it.second }
                 // Reverse DNS is deliberately deferred: it must not delay or determine discovery coverage.
+                val (mac, vendor) = NetworkContextEnrichment.enrichAsset(ip, old?.macAddress, old?.classification, arp)
                 val saved = AssetEntity(
                     id = old?.id ?: 0, ipAddress = ip, hostname = old?.hostname,
-                    macAddress = old?.macAddress, classification = old?.classification,
+                    macAddress = mac, classification = vendor,
                     firstSeen = old?.firstSeen ?: started, lastSeen = started,
                     status = AssetStatus.REACHABLE, services = services.joinToString(","),
                     userName = old?.userName, trusted = old?.trusted ?: false,
