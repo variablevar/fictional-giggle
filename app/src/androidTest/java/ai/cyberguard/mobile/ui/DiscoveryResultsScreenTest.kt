@@ -65,6 +65,9 @@ class DiscoveryResultsScreenTest {
 
     @Test fun completeSessionShowsCoverageAndEndpoints() {
         show(results())
+        compose.onNodeWithTag("results_plain_summary").assertIsDisplayed()
+        compose.onNodeWithText("2 devices answered on your network.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("1 still need naming so you know what they are", substring = true).assertIsDisplayed()
         compose.onNodeWithTag("discovery_results_summary").assertIsDisplayed()
         compose.onNodeWithText("Coverage recorded · comparable with future complete checks", substring = true).assertIsDisplayed()
         compose.onNodeWithTag("endpoint_192.168.1.10").assertIsDisplayed()

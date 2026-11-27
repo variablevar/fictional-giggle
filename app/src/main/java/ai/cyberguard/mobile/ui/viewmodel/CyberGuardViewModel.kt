@@ -242,7 +242,8 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
                 } else if (result.newAssets > 0) {
                     FindingNotifier.notify(getApplication(), "New network devices observed", result.newAssets.toString() + " device(s) need ownership review.")
                 }
-                mutable.update { it.copy(scanning = false, lastScan = "Checked ${result.checked}; ${result.reachable} reachable, ${result.newAssets} new, ${result.missing} not observed.") }
+                val needNaming = dao.assetList().count { !it.trusted }
+                mutable.update { it.copy(scanning = false, lastScan = ai.cyberguard.mobile.security.PlainEnglishPresenter.scanCompletionLine(result.checked, result.reachable, result.newAssets, needNaming)) }
                 mutableCompletedDiscoverySession.value = result.sessionId
             } catch (e: Exception) {
                 mutable.update { it.copy(scanning = false, error = "Discovery failed: ${e.message}") }

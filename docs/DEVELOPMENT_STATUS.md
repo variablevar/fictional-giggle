@@ -28,10 +28,10 @@ Last verified: 2026-11-27, against source and executed test runs (device: Huawei
 ## 5. Test baseline (executed 2026-11-24 after LLM removal; counts legitimately lower because inference tests were deleted)
 
 - `:app:assembleDebug` — PASSED, exit 0 (from clean outputs; no NDK/CMake/native build remains)
-- `:app:testDebugUnitTest` — **106 passed, 0 failed**, exit 0 (18 suites; Sprint 5 added ARP/OUI/network-context + mDNS processor tests)
+- `:app:testDebugUnitTest` — **115 passed, 0 failed**, exit 0 (20 suites)
 - `:app:lintDebug` — PASSED, exit 0
 - Debug APK after removal: **18,600,856 bytes (~17.7 MiB)** vs 31,645,609 bytes before (−41%); packaged `.so` count 4 (all androidx) vs 6 (incl. ~13 MB llama/ggml)
-- `:app:connectedDebugAndroidTest` — 2026-11-26 FIG-LX1 (Android 9): **21/21 passed**. 2026-11-27 Sony SOG06 (Android 14): **23/23 passed** — includes the `MigrationTestHelper` 10→11 test, mDNS persistence, connectivity recorder, dedicated-service lifecycle, DB reopen, results-screen Compose tests. A kotlinx-serialization 1.6.3/1.8.1 strict-constraint clash in room-testing was diagnosed and fixed via an aligned `force`. FIG-LX1 re-run pending (phone unplugged).
+- `:app:connectedDebugAndroidTest` — 2026-11-26 FIG-LX1 (Android 9): **21/21 passed**. 2026-11-27 Sony SOG06 (Android 14): **23/23 passed**, incl. Sprint 5.1 migration/persistence tests and Sprint UX-1 plain-English results card. A kotlinx-serialization 1.6.3/1.8.1 strict-constraint clash in room-testing was diagnosed and fixed via an aligned `force`. FIG-LX1 re-run pending (phone unplugged).
   - Sole historical failure (pre-removal): `AntaresAnalystEndToEndTest.importedAntaresLoadsAndReceivesAnalystQuestion` — removed with the LLM feature on 2026-11-24.
   - Includes 5 Compose UI tests for the Discovery Results screen and 8 real-SQLite audit-integrity tests.
 
@@ -65,6 +65,7 @@ Last verified: 2026-11-27, against source and executed test runs (device: Huawei
 | Router inventory adapters | INTERFACE_ONLY | same |
 | `SuricataHttpsConnector` | INTERFACE_ONLY (dead code) | no call site; no pairing UI |
 | CSV/JSONL export | INTERFACE_ONLY | `DiscoveryCoverageReport.exportCsv` has no UI call site; no audit export |
+| Plain-English operator UX (one-tap "Check my business network" with auto-suggested range, plain consent with named network, plain results summary, coverage note in business language, technical detail behind Advanced) | VERIFIED_WORKING (Sony SOG06, 2026-11-27) | `security/PlainEnglishPresenter.kt` (7 JVM tests) + results/scan screens |
 | RoboShadow comparison tool | VERIFIED_WORKING | `DiscoveryCoverageDiagnostics.kt`, JVM tests |
 | Analyst / Security Investigation (deterministic-only after LLM removal) | VERIFIED_WORKING | `security/analyst/AnalystEngine.kt` (DeterministicAnalyst, evidence retrieval/validation); historical `analyst_*` rows and all origin enum values preserved; renamed "Security Investigation" in UI |
 | LLM inference (Antares, llama.cpp, GGUF, JNI, model import) | REMOVED (2026-11-24, owner decision) | see `docs/LLM_REMOVAL_AUDIT.md`; native build, submodule, inference code/tests deleted; no replacement framework |

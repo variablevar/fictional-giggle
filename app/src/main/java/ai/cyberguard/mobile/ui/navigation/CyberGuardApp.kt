@@ -271,7 +271,7 @@ private val destinations = listOf(
         }
     }
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.md)) {
-        item { SectionHeader("Authorised discovery") }
+        item { SectionHeader("Check your network") }
         item {
             val networkContext = remember(state.scanning) { viewModel.localNetworkContext() }
             ElevatedCard(Modifier.fillMaxWidth().testTag("network_context_card")) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
@@ -279,30 +279,41 @@ private val destinations = listOf(
                 Text("Wi-Fi: " + (networkContext.ssid ?: "not connected") + " · IP: " + (networkContext.ipAddress ?: "unknown"), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
                 Text("Gateway: " + (networkContext.gateway ?: "unknown") + " · DNS: " + networkContext.dnsServers.joinToString().ifBlank { "unknown" }, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
                 Text("Evidence about this handset's attachment only; it does not enumerate other LAN clients.", color = SecondaryText, style = MaterialTheme.typography.labelSmall)
-                networkContext.suggestedScope?.let { suggested ->
-                    AssistChip(onClick = { scope = suggested }, label = { Text("Use " + suggested + " (this network)") }, modifier = Modifier.testTag("suggested_scope_chip"))
-                }
             } }
         }
-        item { Text("Only private /16–/30 scopes are accepted. Checks are rate-limited and limited to approved service ports; no packet capture or vulnerability scan occurs.", color = SecondaryText) }
         item {
-            Text("Common private subnets", color = SecondaryText, style = MaterialTheme.typography.labelMedium)
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)
-            ) {
-                listOf("192.168.1.0/24", "192.168.0.0/24", "10.0.0.0/24").forEach { suggestedScope ->
-                    AssistChip(
-                        onClick = { scope = suggestedScope },
-                        label = { Text(suggestedScope, maxLines = 1) },
-                        modifier = Modifier.testTag("subnet_preset_" + suggestedScope.replace("/", "_"))
-                    )
+            val suggested = remember(state.scanning) { viewModel.localNetworkContext().suggestedScope }
+            Button(
+                onClick = { scope = suggested!!; confirm = true },
+                enabled = !state.scanning && suggested != null,
+                modifier = Modifier.fillMaxWidth().testTag("quick_scan_button")
+            ) { Text(if (state.scanning) "Check running…" else "Check my business network") }
+            if (suggested == null) Text("Join the business Wi-Fi first; CyberGuard will then suggest the right range automatically.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+        }
+        item { state.lastScan?.let { ElevatedCard(Modifier.fillMaxWidth()) { Text(it, Modifier.padding(CyberGuardSpacing.card), style = MaterialTheme.typography.bodyMedium) } } }
+        item {
+            var showAdvanced by rememberSaveable { mutableStateOf(false) }
+            TextButton(onClick = { showAdvanced = !showAdvanced }, modifier = Modifier.testTag("advanced_toggle")) { Text(if (showAdvanced) "Hide advanced options" else "Advanced: choose a specific range") }
+            if (showAdvanced) {
+                Column(verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
+                    Text("Only private /16–/30 ranges are accepted. Checks are rate-limited and limited to approved service ports; no packet capture or vulnerability scan occurs.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)
+                    ) {
+                        listOf("192.168.1.0/24", "192.168.0.0/24", "10.0.0.0/24").forEach { suggestedScope ->
+                            AssistChip(
+                                onClick = { scope = suggestedScope },
+                                label = { Text(suggestedScope, maxLines = 1) },
+                                modifier = Modifier.testTag("subnet_preset_" + suggestedScope.replace("/", "_"))
+                            )
+                        }
+                    }
+                    OutlinedTextField(value = scope, onValueChange = { scope = it }, modifier = Modifier.fillMaxWidth().testTag("approved_subnet_input"), label = { Text("Approved private range") }, placeholder = { Text("192.168.1.0/24") }, singleLine = true)
+                    OutlinedButton(onClick = { confirm = true }, enabled = !state.scanning, modifier = Modifier.fillMaxWidth()) { Text("Approve and check this range") }
                 }
             }
         }
-        item { OutlinedTextField(value = scope, onValueChange = { scope = it }, modifier = Modifier.fillMaxWidth().testTag("approved_subnet_input"), label = { Text("Approved private subnet") }, placeholder = { Text("192.168.1.0/24") }, singleLine = true) }
-        item { Button(onClick = { confirm = true }, enabled = !state.scanning, modifier = Modifier.fillMaxWidth()) { Text(if (state.scanning) "Discovery running…" else "Approve and start discovery") } }
-        item { state.lastScan?.let { ElevatedCard(Modifier.fillMaxWidth()) { Text(it, Modifier.padding(CyberGuardSpacing.card), style = MaterialTheme.typography.bodyMedium) } } }
         if (mdnsAds.isNotEmpty()) {
             item { SectionHeader("Advertised devices (mDNS)") }
             item { Text("Self-reported mDNS/DNS-SD advertisements from the local network; they do not prove device identity.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
@@ -338,7 +349,13 @@ private val destinations = listOf(
         }
         item { NetworkCoverageCard() }
     }
-    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Authorise network discovery") }, text = { Text("Probe this approved scope using short, bounded TCP connection checks? Proceed only on a network you are authorised to monitor.") }, confirmButton = { TextButton(onClick = { confirm = false; viewModel.startDiscovery(scope) }) { Text("Approve") } }, dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text("Allow this check?") },
+        text = { Text(ai.cyberguard.mobile.security.PlainEnglishPresenter.consentText(remember(confirm) { viewModel.localNetworkContext().ssid })) },
+        confirmButton = { TextButton(onClick = { confirm = false; viewModel.startDiscovery(scope) }, modifier = Modifier.testTag("consent_approve")) { Text("Allow") } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } }
+    )
 }
 
 @Composable private fun DiscoveryResultsScreen(viewModel: CyberGuardViewModel, sessionId: Long?, nav: NavHostController) {
@@ -379,6 +396,11 @@ private val destinations = listOf(
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm), modifier = Modifier.testTag("discovery_results_list")) {
         item { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") } }
         item { SectionHeader("Discovery results") }
+        item { ElevatedCard(Modifier.fillMaxWidth().testTag("results_plain_summary")) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
+            Text(ai.cyberguard.mobile.security.PlainEnglishPresenter.resultsSummary(results), style = MaterialTheme.typography.titleSmall)
+            ai.cyberguard.mobile.security.PlainEnglishPresenter.changesSummary(results)?.let { Text(it, color = Amber, style = MaterialTheme.typography.bodyMedium) }
+            Text(ai.cyberguard.mobile.security.PlainEnglishPresenter.coverageNote(results), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+        } } }
         item { ElevatedCard(Modifier.fillMaxWidth().testTag("discovery_results_summary")) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
             Text(results.scope, fontFamily = TechnicalFont, style = MaterialTheme.typography.titleSmall)
             Text(
