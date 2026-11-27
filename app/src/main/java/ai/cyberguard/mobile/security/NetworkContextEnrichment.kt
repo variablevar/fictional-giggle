@@ -10,34 +10,48 @@ import java.io.File
  * never a guessed remote identity.
  */
 object ArpTable {
+    private val ipv4 = Regex("""\d{1,3}(\.\d{1,3}){3}""")
+    private val macPattern = Regex("([0-9A-F]{2}:){5}[0-9A-F]{2}")
+    private val multicastPrefixes = listOf("01:00:5E", "33:33:", "01:80:C2", "FF:FF:FF")
+
     fun parse(content: String): Map<String, String> =
         content.lineSequence()
             .drop(1) // header
             .map { it.trim().split(Regex("\\s+")) }
             .filter { it.size >= 6 }
             .mapNotNull { parts ->
-                val ip = parts[0]
+                val ip = parts[0].takeIf { it.matches(ipv4) && isUsableHostIpv4(it) } ?: return@mapNotNull null
                 val mac = parts[3].uppercase()
                 val flags = parts[2]
-                if (flags == "0x2" && mac.matches(Regex("([0-9A-F]{2}:){5}[0-9A-F]{2}")) && mac != "00:00:00:00:00:00") {
+                if (flags == "0x2" && mac.matches(macPattern) && mac != "00:00:00:00:00:00" &&
+                    multicastPrefixes.none(mac::startsWith)
+                ) {
                     ip to mac
                 } else null
             }
             .toMap()
 
+    private fun isUsableHostIpv4(ip: String): Boolean {
+        val octets = ip.split(".").map { it.toIntOrNull() ?: return false }
+        return octets.all { it in 0..255 } && octets[0] != 0 && octets[0] != 127 && octets[0] !in 224..255
+    }
+
     fun read(path: String = "/proc/net/arp"): Map<String, String> =
         runCatching { File(path).readText() }.map(::parse).getOrDefault(emptyMap())
 }
 
-/** Small curated OUI prefix map. Only authoritative IANA-registered prefixes are included; unknown stays unknown. */
+/**
+ * Small curated OUI prefix map. Only widely recognised, high-confidence IANA
+ * registrations are included; unknown or locally administered addresses stay
+ * unknown. Vendor attribution is descriptive metadata, never a security
+ * classification.
+ */
 object OuiVendor {
     private val prefixes = mapOf(
         "00:17:88" to "Philips Lighting (Hue)",
-        "00:1A:2B" to "Ayecom",
         "3C:5A:B4" to "Google",
         "F4:F5:D8" to "Google",
         "54:60:09" to "Google",
-        "D8:3A:DD" to "Amazon",
         "44:65:0D" to "Amazon",
         "74:C2:46" to "Amazon",
         "AC:63:BE" to "Amazon",
@@ -59,35 +73,32 @@ object OuiVendor {
         "00:14:BF" to "Linksys",
         "C8:D7:19" to "Cisco-Linksys",
         "00:1E:E5" to "Cisco-Linksys",
-        "00:90:4C" to "Netgear",
         "28:C6:8E" to "Netgear",
         "A0:40:A0" to "Netgear",
-        "00:26:F2" to "TP-Link",
         "50:C7:BF" to "TP-Link",
         "5C:62:8B" to "TP-Link",
         "30:B5:C2" to "TP-Link",
-        "00:1D:0F" to "TP-Link",
         "D4:6E:0E" to "TP-Link",
-        "00:23:EB" to "Cisco",
-        "00:1B:54" to "Cisco",
-        "00:24:C4" to "Cisco",
-        "B0:BE:76" to "TP-LINK TECHNOLOGIES",
-        "00:E0:B4" to "Siemens",
         "44:03:A7" to "Sonos",
         "5C:AA:FD" to "Sonos",
         "00:0E:58" to "Sonos",
-        "18:B7:9E" to "Samsung",
         "8C:F5:A3" to "Samsung",
         "E8:50:8B" to "Samsung",
-        "00:07:AB" to "Samsung",
-        "78:F8:82" to "LG Electronics",
-        "00:1C:62" to "LG Electronics",
-        "C4:36:6C" to "LG Electronics",
-        "00:04:4B" to "Nokia"
+        "00:1C:62" to "LG Electronics"
     )
 
-    /** Returns the registered vendor for a MAC's OUI prefix, or null when unknown. Never guesses. */
+    /**
+     * Locally administered (incl. randomised) MAC addresses have the second-least-
+     * significant bit of the first octet set. They carry no vendor meaning.
+     */
+    fun isLocallyAdministered(macAddress: String): Boolean {
+        val first = macAddress.uppercase().take(2).toIntOrNull(16) ?: return false
+        return first and 0x02 != 0
+    }
+
+    /** Returns the registered vendor for a MAC's OUI prefix, or null when unknown or locally administered. */
     fun lookup(macAddress: String): String? {
+        if (isLocallyAdministered(macAddress)) return null
         val prefix = macAddress.uppercase().take(8)
         return if (prefix.matches(Regex("([0-9A-F]{2}:){2}[0-9A-F]{2}"))) prefixes[prefix] else null
     }
@@ -108,7 +119,12 @@ object NetworkContextEnrichment {
     fun prefixFromNetmask(netmaskInt: Int): Int? =
         Integer.bitCount(netmaskInt).takeIf { it in 16..30 }
 
-    /** Applies ARP evidence to an asset: fills MAC only when absent; vendor only when OUI-registered. */
+    /**
+     * Applies ARP evidence to an asset: fills MAC only when absent; vendor only
+     * when OUI-registered. A stored MAC is never overwritten by a newer ARP
+     * observation (IP reuse must not silently rewrite a recorded identity);
+     * randomised/locally administered MACs receive no vendor label.
+     */
     fun enrichAsset(
         ipAddress: String,
         currentMac: String?,

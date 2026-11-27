@@ -137,7 +137,8 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
             observations = dao.discoveryObservations(sessionId),
             changes = dao.assetChangesForSession(sessionId),
             assets = dao.assetList(),
-            unresolvedFindings = dao.findingList()
+            unresolvedFindings = dao.findingList(),
+            mdnsAdvertisements = dao.mdnsForSession(sessionId)
         )
     }
 
@@ -214,6 +215,13 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
                 // Time-bounded mDNS enrichment: self-reported advertisements only; failures never fail the scan.
                 val advertisements = runCatching { mdnsDiscovery.discover() }.getOrDefault(emptyList())
                 mutableMdns.value = advertisements
+                dao.addMdnsAdvertisements(advertisements.map { ad ->
+                    MdnsAdvertisementEntity(
+                        discoverySessionId = result.sessionId, name = ad.name.take(128),
+                        serviceType = ad.serviceType.take(64), host = ad.host?.take(64),
+                        port = ad.port, observedAt = ad.observedAt
+                    )
+                })
                 advertisements.forEach { ad ->
                     val ip = ad.host ?: return@forEach
                     val asset = dao.asset(ip) ?: return@forEach

@@ -5,24 +5,24 @@ Last verified: 2026-11-23, against source and executed test runs (device: Huawei
 ## 1. Repository and Git status
 
 - Repository: `/home/gt/Desktop/CyberGuard-Mobile`, single module `:app`, package `ai.cyberguard.mobile`, versionCode 2 / `0.2.0`.
-- **Git initialised 2026-11-23** with a baseline commit and hardened `.gitignore` (secrets, keystores, databases, logs, model files, build outputs excluded). `third_party/llama.cpp` is a registered submodule pinned at `e574a17b062be51b98e239ccd3d3743e3d902333`. Standing rules for agents live in the root `AGENTS.md`.
+- **Git initialised 2026-11-23** with a baseline commit and hardened `.gitignore` (secrets, keystores, databases, logs, model files, build outputs excluded). The llama.cpp submodule was removed with the LLM feature (2026-11-24). Standing rules for agents live in the root `AGENTS.md`.
 
 ## 2. Build toolchain
 
-- Gradle 9.6.0 (wrapper), AGP **8.9.2**, Kotlin 2.1.20, Compose BOM 2025.01.00, Room 2.8.5 (kapt), WorkManager 2.9.1, Java 17 target, NDK 30 / CMake 4.1.2.
+- Gradle 9.6.0 (wrapper), AGP **8.9.2**, Kotlin 2.1.20, Compose BOM 2025.01.00, Room 2.8.5 (kapt), WorkManager 2.9.1, Java 17 target. **No NDK/CMake/native build** — removed with the LLM feature.
 - JDK is supplied by the Android Studio JBR; the IDE added `foojay-resolver-convention` to `settings.gradle.kts` and configured Daemon JVM criteria.
 - **Incident (2026-11-20):** the IDE's AGP Upgrade Assistant silently bumped AGP to 8.13.2, which is incompatible with Gradle 9.6.0 (`InternalProblems` API removed) and broke all builds. Reverted to the proven 8.9.2. An AGP upgrade requires a deliberate Gradle downgrade to 9.5 or an AGP 9 migration; it has not been done.
 
 ## 3. Android SDK configuration
 
-- compileSdk 35, targetSdk 35, minSdk 26 (covers FIG-LX1 API 28). ABI: arm64-v8a only.
-- Manifest permissions: `INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`. No services or receivers registered; no foreground-service permissions yet.
+- compileSdk 35, targetSdk 35, minSdk 26 (covers FIG-LX1 API 28). No ABI filter (all supported ABIs; only androidx native libs are packaged).
+- Manifest permissions: `INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`. `DedicatedMonitoringService` (dataSync FGS) registered; no receivers.
 - `allowBackup=false`, cleartext traffic disabled. Telemetry pairing token (when that feature is wired) uses EncryptedSharedPreferences.
 
 ## 4. Room database and migration state
 
-- **Schema version 10**, 15 entities, sequential non-destructive migrations 1→10, no destructive fallback.
-- `room.schemaLocation` is configured; the v10 schema is exported at `app/schemas/ai.cyberguard.mobile.data.SecurityDatabase/10.json`. Historical v1–v9 schemas predate export and are unrecoverable from this repo, so full 1→10 `MigrationTestHelper` coverage is not possible; migration 4→5 has a JVM-level SQL test, and upgrade-from-old-schema testing remains a gap.
+- **Schema version 11**, 16 entities, sequential non-destructive migrations 1→11, no destructive fallback. v11 adds `mdns_advertisements` (self-reported advertisement evidence, deliberately separate from TCP observations).
+- `room.schemaLocation` is configured; schemas **10 and 11** are exported under `app/schemas/`. v1–v9 predate export and are unrecoverable from this repo, so full 1→11 `MigrationTestHelper` coverage is not possible; 10→11 has a real `MigrationTestHelper` device test (`MdnsAdvertisementPersistenceTest`), and migration 4→5 has a JVM-level SQL test.
 - Audit ledger: `security_audit_events` with unique `eventId` + `idempotencyKey`; `@Transaction` wrappers with a `requireAuditInserted` guard ensure state transitions (device trust, smart-alert ack, incident status, accepted IDS events) cannot commit without their audit record — a conflict throws and rolls back. Hash-chain fields (`previousHash`/`eventHash`) are populated transactionally by `addChainedAuditEvent`; discovery lifecycle events (started/completed/failed/cancelled) are chained. `SCOPE_APPROVED` is declared but still never emitted.
 
 ## 5. Test baseline (executed 2026-11-24 after LLM removal; counts legitimately lower because inference tests were deleted)
@@ -58,8 +58,8 @@ Last verified: 2026-11-23, against source and executed test runs (device: Huawei
 | Connectivity events in background (no app process) | PARTIALLY_IMPLEMENTED | covered only while the dedicated service or app process is alive; no always-on guarantee by design |
 | Post-scan results screen | VERIFIED_WORKING (2026-11-23) | Auto-navigates after successful manual scan only; coverage stats incl. 254-cap truncation warning; ownership vs security flags separated; historic-vs-current labels; 5 device-verified Compose tests |
 | Network map | NOT_IMPLEMENTED | — |
-| mDNS/DNS-SD discovery (NsdManager, 10 service types, 5 s budget, ≤10 resolutions, multicast lock always released, self-reported provenance, hostname enrichment of known assets) | VERIFIED_WORKING (build/unit; device run BLOCKED — phone unplugged 2026-11-27) | `monitoring/MdnsDiscovery.kt`, `MdnsResultProcessorTest` (3 JVM tests) |
-| ARP-table MAC enrichment + OUI vendor (kernel ARP = genuine-communication evidence only; curated IANA prefixes; unknown stays unknown) | VERIFIED_WORKING (build/unit; device run BLOCKED) | `security/NetworkContextEnrichment.kt` (5 JVM tests), wired into `NetworkDiscovery.scan` |
+| mDNS/DNS-SD discovery (NsdManager, 10 service types, 5 s budget, ≤10 resolutions, multicast lock always released, self-reported provenance, hostname enrichment of known assets, **persisted per session in `mdns_advertisements` (schema v11), shown on the results screen**) | VERIFIED_WORKING (build/unit; device run BLOCKED — phone unplugged 2026-11-27) | `monitoring/MdnsDiscovery.kt`, `MdnsResultProcessorTest` (3 JVM tests), `MdnsAdvertisementPersistenceTest` (incl. real MigrationTestHelper 10→11) |
+| ARP-table MAC enrichment + OUI vendor (kernel ARP = genuine-communication evidence only; invalid IPs/multicast excluded; randomised/locally administered MACs never vendor-labelled; stored MAC never overwritten by IP reuse) | VERIFIED_WORKING (build/unit; device run BLOCKED) | `security/NetworkContextEnrichment.kt` (7 JVM tests), wired into `NetworkDiscovery.scan` |
 | Local network context (SSID/gateway/DNS/own IP + suggested scope chip on the Scan screen) | VERIFIED_WORKING (build/unit; device run BLOCKED) | `monitoring/LocalNetworkContextProvider.kt` |
 | mDNS advertisements kept OUT of TCP observation tables | DESIGN | prevents false service-change churn in comparability |
 | Router inventory adapters | INTERFACE_ONLY | same |
@@ -71,7 +71,7 @@ Last verified: 2026-11-23, against source and executed test runs (device: Huawei
 
 ## 7. P0 defects
 
-All P0 audit-integrity defects from Sprint 1 are **closed and device-verified** (2026-11-20/21): schema export, hash-chain population, discovery-start auditing, atomicity rollback tests. Remaining P0-adjacent items: no version control; no real old-schema migration tests (blocked by missing historical schema JSONs).
+All P0 audit-integrity defects from Sprint 1 are **closed and device-verified** (2026-11-20/21): schema export, hash-chain population, discovery-start auditing, atomicity rollback tests. Remaining P0-adjacent items: no migration coverage for schema versions 1–9 (blocked by missing historical schema JSONs; 10→11 is covered).
 
 ## 8. P1 product blockers
 
@@ -112,4 +112,4 @@ All P0 audit-integrity defects from Sprint 1 are **closed and device-verified** 
 
 ## 12. Removed feature note
 
-LLM inference (Antares, llama.cpp, GGUF import, JNI) was permanently removed on 2026-11-24 by owner decision. See `docs/LLM_REMOVAL_AUDIT.md` for the full inventory, removed files and the database compatibility decision (schema stays v10; historical analyst records preserved). Do not reintroduce inference without explicit owner approval.
+LLM inference (Antares, llama.cpp, GGUF import, JNI) was permanently removed on 2026-11-24 by owner decision. See `docs/LLM_REMOVAL_AUDIT.md` for the full inventory, removed files and the database compatibility decision (historical analyst records preserved; schema continued to v11 for unrelated mDNS persistence). Do not reintroduce inference without explicit owner approval.

@@ -215,6 +215,28 @@ data class TelemetrySourceEntity(
     val lastSuccessAt: Long? = null, val lastError: String? = null, val eventCount: Int = 0
 )
 
+/**
+ * Self-reported mDNS/DNS-SD advertisements, kept deliberately separate from TCP
+ * probe observations so they can never affect scan comparability or create
+ * misleading service-change records. Advertised data is device-reported, never
+ * verified identity.
+ */
+@Entity(
+    tableName = "mdns_advertisements",
+    indices = [Index("observedAt"), Index(value = ["discoverySessionId", "name", "serviceType", "host"], unique = true)]
+)
+data class MdnsAdvertisementEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val discoverySessionId: Long,
+    val name: String,
+    val serviceType: String,
+    val host: String? = null,
+    val port: Int,
+    val observedAt: Long,
+    val sourceMethod: String = "mDNS/DNS-SD via NsdManager",
+    val evidenceQuality: AuditEvidenceQuality = AuditEvidenceQuality.REPORTED
+)
+
 class Converters {
     @TypeConverter fun fromAssetStatus(value: AssetStatus) = value.name
     @TypeConverter fun toAssetStatus(value: String) = AssetStatus.valueOf(value)
@@ -313,6 +335,9 @@ interface SecurityDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveTelemetrySource(source: TelemetrySourceEntity)
     @Query("SELECT * FROM telemetry_sources WHERE id = 'suricata_https' LIMIT 1") fun telemetrySource(): Flow<TelemetrySourceEntity?>
     @Query("SELECT * FROM telemetry_sources WHERE id = 'suricata_https' LIMIT 1") suspend fun telemetrySourceNow(): TelemetrySourceEntity?
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addMdnsAdvertisements(advertisements: List<MdnsAdvertisementEntity>)
+    @Query("SELECT * FROM mdns_advertisements WHERE discoverySessionId = :sessionId ORDER BY name") suspend fun mdnsForSession(sessionId: Long): List<MdnsAdvertisementEntity>
+    @Query("SELECT * FROM mdns_advertisements ORDER BY observedAt DESC LIMIT :limit") fun mdnsAdvertisements(limit: Int = 100): Flow<List<MdnsAdvertisementEntity>>
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addAuditEvent(event: SecurityAuditEventEntity): Long
     @Query("SELECT * FROM security_audit_events WHERE idempotencyKey = :key LIMIT 1") suspend fun auditEventByIdempotencyKey(key: String): SecurityAuditEventEntity?
     /**
@@ -372,7 +397,7 @@ interface SecurityDao {
     @Query("SELECT MAX(lastSeen) FROM assets") suspend fun lastObservation(): Long?
 }
 
-@Database(entities = [AssetEntity::class, DiscoverySessionEntity::class, DiscoveryObservationEntity::class, AssetChangeEntity::class, FindingEntity::class, SecurityEventEntity::class, IncidentEntity::class, IncidentHistoryEntity::class, AnalystSessionEntity::class, AnalystMessageEntity::class, SecurityAuditEventEntity::class, SmartAlertEntity::class, SecurityControlAttestationEntity::class, SecurityPostureSnapshotEntity::class, TelemetrySourceEntity::class], version = 10, exportSchema = true)
+@Database(entities = [AssetEntity::class, DiscoverySessionEntity::class, DiscoveryObservationEntity::class, AssetChangeEntity::class, FindingEntity::class, SecurityEventEntity::class, IncidentEntity::class, IncidentHistoryEntity::class, AnalystSessionEntity::class, AnalystMessageEntity::class, SecurityAuditEventEntity::class, SmartAlertEntity::class, SecurityControlAttestationEntity::class, SecurityPostureSnapshotEntity::class, TelemetrySourceEntity::class, MdnsAdvertisementEntity::class], version = 11, exportSchema = true)
 @TypeConverters(Converters::class)
 abstract class SecurityDatabase : RoomDatabase() {
     abstract fun securityDao(): SecurityDao
@@ -468,10 +493,17 @@ abstract class SecurityDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_security_audit_events_assetId ON security_audit_events (assetId)")
             }
         }
+        internal val migration10To11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS mdns_advertisements (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, discoverySessionId INTEGER NOT NULL, name TEXT NOT NULL, serviceType TEXT NOT NULL, host TEXT, port INTEGER NOT NULL, observedAt INTEGER NOT NULL, sourceMethod TEXT NOT NULL, evidenceQuality TEXT NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_mdns_advertisements_observedAt ON mdns_advertisements (observedAt)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_mdns_advertisements_discoverySessionId_name_serviceType_host ON mdns_advertisements (discoverySessionId, name, serviceType, host)")
+            }
+        }
         @Volatile private var instance: SecurityDatabase? = null
         fun get(context: Context): SecurityDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, SecurityDatabase::class.java, "cyberguard.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10)
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11)
                 .build()
                 .also { instance = it }
         }

@@ -415,6 +415,17 @@ private val destinations = listOf(
             }
         }
         item { SectionHeader("Evidence") }
+        if (results.mdnsAdvertisements.isNotEmpty()) {
+            item { SectionHeader("Advertised devices (mDNS)") }
+            item { Text("Self-reported advertisements recorded for this check; not verified identity, never part of TCP scan comparability.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+            items(results.mdnsAdvertisements, key = { it.id }) { ad ->
+                ElevatedCard(Modifier.fillMaxWidth().testTag("mdns_result_" + ad.id)) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
+                    Text(ad.name, style = MaterialTheme.typography.titleSmall)
+                    Text(ad.serviceType.removeSuffix(".") + " · " + (ad.host ?: "address unresolved") + ":" + ad.port, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                    Text(ad.sourceMethod, color = SecondaryText, style = MaterialTheme.typography.labelSmall)
+                } }
+            }
+        }
         item { QuickActionCard("Related findings", "Open findings linked to this network.", onFindings) }
         item { QuickActionCard("Audit evidence for this check", "Open the append-only audit timeline.", onAudit) }
     }

@@ -2,6 +2,7 @@ package ai.cyberguard.mobile.security
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NetworkContextEnrichmentTest {
@@ -25,8 +26,26 @@ class NetworkContextEnrichmentTest {
     @Test fun ouiLookupReturnsRegisteredVendorOnly() {
         assertEquals("Google", OuiVendor.lookup("F4:F5:D8:AA:BB:CC"))
         assertEquals("Raspberry Pi", OuiVendor.lookup("dc:a6:32:11:22:33"))
-        assertNull(OuiVendor.lookup("02:00:00:00:00:01"))
+        assertNull(OuiVendor.lookup("00:11:22:33:44:55"))
         assertNull(OuiVendor.lookup("garbage"))
+    }
+
+    @Test fun randomisedAndLocallyAdministeredMacsGetNoVendorLabel() {
+        // Second hex digit 2/6/A/E => locally administered bit set.
+        assertTrue(OuiVendor.isLocallyAdministered("02:11:22:33:44:55"))
+        assertTrue(OuiVendor.isLocallyAdministered("DA:A6:32:11:22:33"))
+        assertTrue(!OuiVendor.isLocallyAdministered("DC:A6:32:11:22:33"))
+        assertNull(OuiVendor.lookup("DA:A6:32:11:22:33"))
+    }
+
+    @Test fun arpParserRejectsInvalidIpsAndMulticastMacs() {
+        val malformed = """
+            IP address       HW type     Flags       HW address            Mask     Device
+            999.168.1.1      0x1         0x2         dc:a6:32:11:22:33     *        wlan0
+            224.0.0.1        0x1         0x2         01:00:5E:00:00:FB     *        wlan0
+            192.168.1.5      0x1         0x2         01:00:5E:00:00:01     *        wlan0
+        """.trimIndent()
+        assertTrue(ArpTable.parse(malformed).isEmpty())
     }
 
     @Test fun scopeSuggestionMatchesOwnSubnet() {
