@@ -11,9 +11,12 @@ The following accepted, uncommitted work is implemented. Test status is stated p
 - Phase 2/3 operator workflow: reports carry scope and limitations; deliberate human-readable, CSV, and JSONL sharing records audit evidence; trust, finding lifecycle, and asset-change acknowledgements require operator rationale and atomic audit insertion.
 - Phase 4 import foundation: `docs/PROVIDER_INVENTORY_IMPORT_CONTRACT.md` defines the provider-neutral, read-only CSV contract. Preview validates IPv4 rows before persistence. Schema v13 retains imported rows, source batch, row number, provider, source method, and reported-evidence quality separately from handset observations. Reports and CSV/JSONL exports retain this distinction. A compiled 12→13 `MigrationTestHelper` test verifies existing assets survive and imported rows can persist after upgrade.
 - Consultant validation: `docs/CONSULTANT_FIELD_TRIAL_PROTOCOL.md`, `docs/CONSULTANT_FIELD_TRIAL_RECORD_TEMPLATE.md`, and `docs/CONSULTANT_FIELD_TRIAL_INTERVIEW_GUIDE.md` define authorised trial handling, anonymous metric capture, recruitment/interview prompts, and explicit exclusion of customer network data from trial notes.
-- Multi-site isolation foundation: schema v15 gives core assessment evidence a site key and changes asset identity to `(siteId, ipAddress)`. Discovery, the main inventory streams, posture input, comparison, reports, and CSV/JSONL exports now use the active legacy site’s core evidence. Unscoped incidents are deliberately excluded from those site outputs. Events, incidents, alerts, and monitoring still need full site scoping; site switching is not exposed yet.
+- Multi-site isolation foundation: schema v15 gives core assessment evidence a site key and changes asset identity to `(siteId, ipAddress)`. Discovery, the main inventory streams, posture input, comparison, reports, and CSV/JSONL exports now use the active legacy site’s core evidence. Unscoped incidents are deliberately excluded from those site outputs.
+- Multi-site isolation, evidence tables (2026-11-28): schema v16 adds `siteId` to `security_events` (rebuilt so dedupe uniqueness is per site), `incidents`, `incident_history`, `smart_alerts`, and `security_posture_snapshots`. IDS import, incident correlation, smart-alert generation/delivery, posture snapshots, the main UI streams, and Security Investigation evidence now stay inside the active legacy site. A real 15→16 `MigrationTestHelper` test verifies preservation, legacy backfill, and per-site dedupe independence. Monitoring site binding and site switching are still not exposed; audit events remain deliberately unscoped (append-only history is never rewritten).
 
 Latest verification: `:app:testDebugUnitTest` passed after schema v15. Focused `:app:connectedDebugAndroidTest` on Sony SOG06/Android 14 passed **1/1** for `SiteScopedAssetMigrationTest` (v14→v15 asset preservation and same-IP separation by site). The earlier full Sony suite passed 29/29 after schema v13; full-suite rerun and Huawei FIG-LX1/API 28 re-verification remain pending.
+
+Latest verification (schema v16, 2026-11-28): `:app:testDebugUnitTest` **131 passed, 0 failed** (24 suites), `:app:assembleDebug` exit 0, `:app:lintDebug` exit 0. Focused `:app:connectedDebugAndroidTest` on Sony SOG06/Android 14 passed **1/1** for `SiteScopedEvidenceMigrationTest` (v15→v16). Full connected-suite rerun and Huawei FIG-LX1/API 28 re-verification remain pending.
 
 ## 1. Repository and Git status
 
@@ -34,14 +37,14 @@ Latest verification: `:app:testDebugUnitTest` passed after schema v15. Focused `
 
 ## 4. Room database and migration state
 
-- **Schema version 15**, sequential non-destructive migrations 1→15, no destructive fallback. v11 adds `mdns_advertisements`; v12 adds assessment sessions; v13 adds `imported_inventory`; v14 adds a preserved `site_profiles` legacy-record anchor; v15 adds site IDs to core assessment evidence and changes asset identity to `(siteId, ipAddress)` without exposing multi-site switching.
-- `room.schemaLocation` is configured; schemas **10–15** are exported under `app/schemas/`. v1–v9 predate export and are unrecoverable from this repo, so full 1→15 `MigrationTestHelper` coverage is not possible; 10→11, 11→12, 12→13, 13→14, and 14→15 have real migration tests. The focused 14→15 test passed on Sony SOG06/Android 14; Huawei re-verification remains pending.
+- **Schema version 16**, sequential non-destructive migrations 1→16, no destructive fallback. v11 adds `mdns_advertisements`; v12 adds assessment sessions; v13 adds `imported_inventory`; v14 adds a preserved `site_profiles` legacy-record anchor; v15 adds site IDs to core assessment evidence and changes asset identity to `(siteId, ipAddress)` without exposing multi-site switching; v16 adds site IDs to `security_events` (rebuilt: dedupe uniqueness is now `(siteId, dedupeKey)`), `incidents`, `incident_history`, `smart_alerts`, and `security_posture_snapshots`.
+- `room.schemaLocation` is configured; schemas **10–16** are exported under `app/schemas/`. v1–v9 predate export and are unrecoverable from this repo, so full 1→16 `MigrationTestHelper` coverage is not possible; 10→11, 11→12, 12→13, 13→14, 14→15, and 15→16 have real migration tests. The focused 14→15 and 15→16 tests passed on Sony SOG06/Android 14; Huawei re-verification remains pending.
 - Audit ledger: `security_audit_events` with unique `eventId` + `idempotencyKey`; `@Transaction` wrappers with a `requireAuditInserted` guard ensure state transitions (device trust, smart-alert ack, incident status, accepted IDS events) cannot commit without their audit record — a conflict throws and rolls back. Hash-chain fields (`previousHash`/`eventHash`) are populated transactionally by `addChainedAuditEvent`; discovery lifecycle events (started/completed/failed/cancelled) are chained. `SCOPE_APPROVED` is declared but still never emitted.
 
 ## 5. Test baseline (executed 2026-11-24 after LLM removal; counts legitimately lower because inference tests were deleted)
 
 - `:app:assembleDebug` — PASSED, exit 0 (from clean outputs; no NDK/CMake/native build remains)
-- `:app:testDebugUnitTest` — **115 passed, 0 failed**, exit 0 (20 suites)
+- `:app:testDebugUnitTest` — **131 passed, 0 failed**, exit 0 (24 suites; 2026-11-28 after schema v16)
 - `:app:lintDebug` — PASSED, exit 0
 - Debug APK after removal: **18,600,856 bytes (~17.7 MiB)** vs 31,645,609 bytes before (−41%); packaged `.so` count 4 (all androidx) vs 6 (incl. ~13 MB llama/ggml)
 - `:app:connectedDebugAndroidTest` — 2026-11-26 FIG-LX1 (Android 9): **21/21 passed**. 2026-11-27 Sony SOG06 (Android 14): **23/23 passed**, incl. Sprint 5.1 migration/persistence tests and Sprint UX-1 plain-English results card. A kotlinx-serialization 1.6.3/1.8.1 strict-constraint clash in room-testing was diagnosed and fixed via an aligned `force`. FIG-LX1 re-run pending (phone unplugged).
@@ -58,9 +61,9 @@ Latest verification: `:app:testDebugUnitTest` passed after schema v15. Focused `
 | Asset inventory + audited trust labelling | VERIFIED_WORKING | `SecurityDatabase.kt:256`, device tests. Dashboard "Online in latest check" counts only endpoints with a positive response in the latest completed session; full history retained in DB and inventory (2026-11-26 fix) |
 | Asset change detection (strict comparability, baseline) | VERIFIED_WORKING | `AssetChangeDetector.kt`, 13 JVM tests |
 | Findings (new/service-change/missing, honest wording) | VERIFIED_WORKING | `NetworkDiscovery.kt` |
-| Suricata EVE import, dedupe, incident correlation, audited atomic insert | VERIFIED_WORKING | `SecurityAnalysis.kt`, `SecurityDatabase.kt:283`, device tests |
-| Smart alerts (rule engine, dedupe, audited ack) | PARTIALLY_IMPLEMENTED | `SmartAlertRuleEngine.kt`; evaluated only after manual scans from the ViewModel, not from `MonitoringWorker` |
-| Posture scorecard (16 controls, attestations, snapshots) | VERIFIED_WORKING | `SecurityPostureEvaluator.kt`, 8 JVM tests |
+| Suricata EVE import, dedupe, incident correlation, audited atomic insert | VERIFIED_WORKING | `SecurityAnalysis.kt`, `SecurityDatabase.kt:283`, device tests. Import, per-site dedupe, and incident correlation are site-scoped (schema v16); correlation never merges incidents across sites |
+| Smart alerts (rule engine, dedupe, audited ack) | PARTIALLY_IMPLEMENTED | `SmartAlertRuleEngine.kt`; evaluated after manual, WorkManager, and dedicated-service scans; alerts and their delivery are site-scoped (schema v16) |
+| Posture scorecard (16 controls, attestations, snapshots) | VERIFIED_WORKING | `SecurityPostureEvaluator.kt`, 8 JVM tests; snapshots are recorded per site (schema v16); attestations remain operator-global by design |
 | Audit timeline screen | PARTIALLY_IMPLEMENTED | `CyberGuardApp.kt` AuditScreen — list only; no search/filter/pagination |
 | Audit hash chain | VERIFIED_WORKING (2026-11-20) | `addChainedAuditEvent`; device tests verify linkage/recomputation |
 | Scheduled monitoring (WorkManager, 15 min best-effort, retry cap 3, cancellation-safe, legacy self-termination, enabled flag, last-success/failure status, Settings toggle) | VERIFIED_WORKING (2026-11-21) | `monitoring/MonitoringWorker.kt`, `MonitoringAttemptPolicyTest` |
@@ -81,7 +84,7 @@ Latest verification: `:app:testDebugUnitTest` passed after schema v15. Focused `
 | Guided device naming ("Name your devices" — plain-English cards with vendor/service hints, audited name+trust via `labelAssetWithAudit`, entries from results screen and inventory) | VERIFIED_WORKING (build/unit; device run pending — phone disconnected) | `GuidedNamingContent` + `CyberGuardViewModel.nameAsset` (DEVICE_RENAMED audit), 4 Compose tests written |
 | Plain-English operator UX (one-tap "Check my business network" with auto-suggested range, plain consent with named network, plain results summary, coverage note in business language, technical detail behind Advanced) | VERIFIED_WORKING (Sony SOG06, 2026-11-27) | `security/PlainEnglishPresenter.kt` (7 JVM tests) + results/scan screens |
 | RoboShadow comparison tool | VERIFIED_WORKING | `DiscoveryCoverageDiagnostics.kt`, JVM tests |
-| Analyst / Security Investigation (deterministic-only after LLM removal) | VERIFIED_WORKING | `security/analyst/AnalystEngine.kt` (DeterministicAnalyst, evidence retrieval/validation); historical `analyst_*` rows and all origin enum values preserved; renamed "Security Investigation" in UI |
+| Analyst / Security Investigation (deterministic-only after LLM removal) | VERIFIED_WORKING | `security/analyst/AnalystEngine.kt` (DeterministicAnalyst, evidence retrieval/validation); evidence retrieval is limited to the active site (schema v16); historical `analyst_*` rows and all origin enum values preserved; renamed "Security Investigation" in UI |
 | LLM inference (Antares, llama.cpp, GGUF, JNI, model import) | REMOVED (2026-11-24, owner decision) | see `docs/LLM_REMOVAL_AUDIT.md`; native build, submodule, inference code/tests deleted; no replacement framework |
 
 ## 7. P0 defects
@@ -93,7 +96,7 @@ All P0 audit-integrity defects from Sprint 1 are **closed and device-verified** 
 1. ~~Post-scan results flow~~ — done 2026-11-23.
 2. ~~Foreground monitoring mode + monitoring state machine~~ — done 2026-11-24 (Android may still kill the service under memory pressure; documented).
 3. ~~Connectivity event detection and audit persistence~~ — done 2026-11-24.
-4. Notifications lack channels-by-severity, cooldowns, quiet hours, tap-to-evidence, sound options; alerts only evaluated on manual scans.
+4. ~~Notifications lack channels-by-severity, cooldowns, quiet hours, tap-to-evidence, sound options; alerts only evaluated on manual scans.~~ — done 2026-11-28 (Phase 1 notification foundation; severity channels, cooldown, quiet hours, tap-to-evidence, background-scan evaluation).
 
 ## 9. Battery/performance risks
 

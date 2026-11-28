@@ -76,7 +76,7 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
         hasAcknowledgedCapabilities = prefs.getBoolean("capability_limits_acknowledged", false),
         approvedScope = prefs.getString("approved_scope", "") ?: ""
     ))
-    private val analystRepository = RoomAnalystRepository(dao)
+    private val analystRepository = RoomAnalystRepository(dao, activeSiteId)
     private val analystRequestCoordinator = AnalystRequestCoordinator()
     val analystRequest: StateFlow<AnalystRequestState> = analystRequestCoordinator.current
     private val activeAnalystSession = MutableStateFlow<Long?>(null)
@@ -84,7 +84,7 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
     val analystSessions: StateFlow<List<AnalystSessionEntity>> = dao.analystSessions().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val assetChanges: StateFlow<List<AssetChangeEntity>> = dao.assetChangesForSite(activeSiteId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val smartAlerts: StateFlow<List<SmartAlertEntity>> = dao.smartAlerts()
+    val smartAlerts: StateFlow<List<SmartAlertEntity>> = dao.smartAlertsForSite(activeSiteId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val auditEvents: StateFlow<List<SecurityAuditEventEntity>> = dao.auditEvents()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -116,13 +116,13 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
-    val postureSnapshots: StateFlow<List<SecurityPostureSnapshotEntity>> = dao.postureSnapshots()
+    val postureSnapshots: StateFlow<List<SecurityPostureSnapshotEntity>> = dao.postureSnapshotsForSite(activeSiteId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val analystMessages: StateFlow<List<AnalystMessageEntity>> = activeAnalystSession.flatMapLatest { id ->
         if (id == null) flowOf(emptyList()) else dao.analystMessages(id)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val uiState: StateFlow<SecurityUiState> = combine(dao.assetsForSite(activeSiteId), dao.findingsForSite(activeSiteId), dao.events(), dao.incidents(), mutable) { assets, findings, events, incidents, current ->
+    val uiState: StateFlow<SecurityUiState> = combine(dao.assetsForSite(activeSiteId), dao.findingsForSite(activeSiteId), dao.eventsForSite(activeSiteId), dao.incidentsForSite(activeSiteId), mutable) { assets, findings, events, incidents, current ->
         current.copy(assets = assets, findings = findings, events = events, incidents = incidents)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), mutable.value)
 
@@ -145,8 +145,8 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
             session = session,
             observations = dao.discoveryObservations(sessionId),
             changes = dao.assetChangesForSession(sessionId),
-            assets = dao.assetList(),
-            unresolvedFindings = dao.findingList(),
+            assets = dao.assetListForSite(session.siteId),
+            unresolvedFindings = dao.findingListForSite(session.siteId),
             mdnsAdvertisements = dao.mdnsForSession(sessionId)
         )
     }
@@ -450,6 +450,7 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
         mutablePosture.value = assessment
         dao.addPostureSnapshot(
             SecurityPostureSnapshotEntity(
+                siteId = activeSiteId,
                 assessedAt = assessment.assessedAt, policyVersion = assessment.policyVersion,
                 assessedScore = assessment.assessedScore, coveragePercent = assessment.coveragePercent,
                 passCount = assessment.controls.count { it.status == ai.cyberguard.mobile.security.PostureStatus.PASS },
@@ -505,6 +506,7 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
                         val event = EventParser.parse(line)
                         if (event == null) { if (line.isNotBlank()) rejected++; return@forEach }
                         val storedEvent = SecurityEventEntity(
+                            siteId = activeSiteId,
                             dedupeKey = event.dedupeKey, sourceTimestamp = event.timestamp, signatureId = event.signatureId,
                             signature = event.signature, severity = event.severity, sourceIp = event.sourceIp,
                             destinationIp = event.destinationIp, sensor = event.sensor, rawReference = event.rawReference,
@@ -515,6 +517,7 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
                         val inserted = dao.addAcceptedIdsEventWithAudit(
                             event = storedEvent,
                             finding = FindingEntity(
+                                siteId = activeSiteId,
                                 type = FindingType.SECURITY_ALERT,
                                 severity = event.severity,
                                 title = event.signature,
@@ -527,18 +530,18 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
                         )
                         if (inserted != -1L) {
                             val key = IncidentCorrelator.correlationKey(event)
-                            val related = dao.relatedEvents(event.signatureId, event.sourceIp, event.destinationIp)
-                            val existing = dao.activeIncident(key)
+                            val related = dao.relatedEvents(activeSiteId, event.signatureId, event.sourceIp, event.destinationIp)
+                            val existing = dao.activeIncident(activeSiteId, key)
                             val incident = IncidentCorrelator.fromEvents(related, existing)
                             val incidentId = dao.saveIncident(incident)
-                            if (existing == null) dao.addIncidentHistory(IncidentHistoryEntity(incidentId = incidentId, fromStatus = null, toStatus = IncidentStatus.NEW, note = "Created from correlated Suricata observations", changedAt = System.currentTimeMillis()))
+                            if (existing == null) dao.addIncidentHistory(IncidentHistoryEntity(incidentId = incidentId, siteId = activeSiteId, fromStatus = null, toStatus = IncidentStatus.NEW, note = "Created from correlated Suricata observations", changedAt = System.currentTimeMillis()))
                             imported++
                         }
                     }
                 } ?: error("Could not open selected file")
             }
             withContext(Dispatchers.IO) {
-                AlertPipeline.processImportedFindings(getApplication(), dao, dao.findingList())
+                AlertPipeline.processImportedFindings(getApplication(), dao, dao.findingListForSite(activeSiteId), activeSiteId)
             }
             mutable.update { it.copy(lastScan = "Imported $imported IDS alert(s); $rejected malformed or unsupported lines.", error = null) }
         } catch (e: Exception) { mutable.update { it.copy(error = "Import failed: ${e.message}") } }

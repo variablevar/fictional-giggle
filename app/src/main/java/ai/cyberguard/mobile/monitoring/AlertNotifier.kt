@@ -144,20 +144,21 @@ object AlertPipeline {
     suspend fun processCompletedScan(context: Context, dao: SecurityDao, sessionId: Long) {
         val changes = dao.assetChangesForSession(sessionId)
         dao.addSmartAlerts(ai.cyberguard.mobile.security.SmartAlertRuleEngine.evaluateChanges(changes))
-        deliverUnnotified(context, dao)
+        deliverUnnotified(context, dao, dao.session(sessionId)?.siteId ?: ai.cyberguard.mobile.data.SiteProfileIds.LEGACY)
     }
 
     suspend fun processImportedFindings(
         context: Context,
         dao: SecurityDao,
-        findings: List<ai.cyberguard.mobile.data.FindingEntity>
+        findings: List<ai.cyberguard.mobile.data.FindingEntity>,
+        siteId: Long
     ) {
         dao.addSmartAlerts(ai.cyberguard.mobile.security.SmartAlertRuleEngine.highSeverityIds(findings))
-        deliverUnnotified(context, dao)
+        deliverUnnotified(context, dao, siteId)
     }
 
-    private suspend fun deliverUnnotified(context: Context, dao: SecurityDao) {
-        val unnotified = dao.smartAlertsNow().filter { !it.acknowledged && it.notifiedAt == null }
+    private suspend fun deliverUnnotified(context: Context, dao: SecurityDao, siteId: Long) {
+        val unnotified = dao.smartAlertsNowForSite(siteId).filter { !it.acknowledged && it.notifiedAt == null }
         val delivered = AlertNotifier.notifyAlerts(context, unnotified)
         val now = System.currentTimeMillis()
         delivered.forEach { dao.markSmartAlertNotified(it, now) }

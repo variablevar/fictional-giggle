@@ -88,7 +88,7 @@ object IncidentCorrelator {
         val first = events.first()
         val analyst = RuleBasedSecurityAnalyst()
         val provisional = IncidentEntity(
-            id = existing?.id ?: 0, correlationKey = "${first.signatureId}|${first.sourceIp}:${first.sourcePort ?: 0}|${first.destinationIp}:${first.destinationPort ?: 0}",
+            id = existing?.id ?: 0, siteId = existing?.siteId ?: first.siteId, correlationKey = "${first.signatureId}|${first.sourceIp}:${first.sourcePort ?: 0}|${first.destinationIp}:${first.destinationPort ?: 0}",
             severity = events.maxBy { it.severity.ordinal }.severity, title = first.signature, eventCount = events.size,
             firstSeen = existing?.firstSeen ?: now, lastSeen = now, evidence = events.joinToString(",") { it.id.toString() },
             interpretation = "", confidence = "Medium: rule match plus repeated observations; verify sensor context.",

@@ -127,9 +127,9 @@ data class FindingEntity(
     val resolved: Boolean = false
 )
 
-@Entity(tableName = "security_events", indices = [Index(value = ["dedupeKey"], unique = true), Index("sourceTimestamp"), Index("signatureId")])
+@Entity(tableName = "security_events", indices = [Index("siteId"), Index(value = ["siteId", "dedupeKey"], unique = true), Index("sourceTimestamp"), Index("signatureId")])
 data class SecurityEventEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0, val dedupeKey: String,
+    @PrimaryKey(autoGenerate = true) val id: Long = 0, val siteId: Long = SiteProfileIds.LEGACY, val dedupeKey: String,
     val sourceTimestamp: String, val signatureId: String, val signature: String,
     val severity: FindingSeverity, val sourceIp: String, val destinationIp: String,
     val sensor: String = "Imported EVE file", val rawReference: String,
@@ -137,9 +137,9 @@ data class SecurityEventEntity(
     val protocol: String = "", val originalPriority: Int = 3
 )
 
-@Entity(tableName = "incidents", indices = [Index("lastSeen"), Index("status")])
+@Entity(tableName = "incidents", indices = [Index("siteId"), Index("lastSeen"), Index("status")])
 data class IncidentEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0, val correlationKey: String,
+    @PrimaryKey(autoGenerate = true) val id: Long = 0, val siteId: Long = SiteProfileIds.LEGACY, val correlationKey: String,
     val severity: FindingSeverity, val title: String, val eventCount: Int,
     val firstSeen: Long, val lastSeen: Long, val evidence: String,
     val interpretation: String, val confidence: String, val recommendedAction: String,
@@ -148,7 +148,7 @@ data class IncidentEntity(
 
 @Entity(tableName = "incident_history", indices = [Index("incidentId"), Index("changedAt")])
 data class IncidentHistoryEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0, val incidentId: Long,
+    @PrimaryKey(autoGenerate = true) val id: Long = 0, val incidentId: Long, val siteId: Long = SiteProfileIds.LEGACY,
     val fromStatus: IncidentStatus? = null, val toStatus: IncidentStatus,
     val note: String = "", val changedAt: Long
 )
@@ -199,10 +199,11 @@ data class SecurityAuditEventEntity(
 
 @Entity(
     tableName = "smart_alerts",
-    indices = [Index("createdAt"), Index(value = ["ruleId", "evidenceReference"], unique = true)]
+    indices = [Index("siteId"), Index("createdAt"), Index(value = ["ruleId", "evidenceReference"], unique = true)]
 )
 data class SmartAlertEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val siteId: Long = SiteProfileIds.LEGACY,
     val ruleId: String,
     val category: SmartAlertCategory,
     val severity: SmartAlertSeverity,
@@ -225,9 +226,10 @@ data class SecurityControlAttestationEntity(
     val updatedAt: Long
 )
 
-@Entity(tableName = "security_posture_snapshots", indices = [Index("assessedAt")])
+@Entity(tableName = "security_posture_snapshots", indices = [Index("siteId"), Index("assessedAt")])
 data class SecurityPostureSnapshotEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val siteId: Long = SiteProfileIds.LEGACY,
     val assessedAt: Long,
     val policyVersion: String,
     val assessedScore: Int?,
@@ -406,21 +408,25 @@ interface SecurityDao {
         return eventId
     }
     @Query("SELECT * FROM security_events ORDER BY sourceTimestamp DESC LIMIT :limit") fun events(limit: Int = 200): Flow<List<SecurityEventEntity>>
+    @Query("SELECT * FROM security_events WHERE siteId = :siteId ORDER BY sourceTimestamp DESC LIMIT :limit") fun eventsForSite(siteId: Long, limit: Int = 200): Flow<List<SecurityEventEntity>>
     @Query("SELECT * FROM security_events ORDER BY sourceTimestamp DESC LIMIT :limit") suspend fun eventList(limit: Int = 200): List<SecurityEventEntity>
-    @Query("SELECT * FROM security_events WHERE signatureId = :signatureId AND sourceIp = :sourceIp AND destinationIp = :destinationIp ORDER BY sourceTimestamp DESC LIMIT :limit") suspend fun relatedEvents(signatureId: String, sourceIp: String, destinationIp: String, limit: Int = 100): List<SecurityEventEntity>
+    @Query("SELECT * FROM security_events WHERE siteId = :siteId ORDER BY sourceTimestamp DESC LIMIT :limit") suspend fun eventListForSite(siteId: Long, limit: Int = 200): List<SecurityEventEntity>
+    @Query("SELECT * FROM security_events WHERE siteId = :siteId AND signatureId = :signatureId AND sourceIp = :sourceIp AND destinationIp = :destinationIp ORDER BY sourceTimestamp DESC LIMIT :limit") suspend fun relatedEvents(siteId: Long, signatureId: String, sourceIp: String, destinationIp: String, limit: Int = 100): List<SecurityEventEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveIncident(incident: IncidentEntity): Long
     @Query("SELECT * FROM incidents ORDER BY lastSeen DESC LIMIT :limit") fun incidents(limit: Int = 50): Flow<List<IncidentEntity>>
+    @Query("SELECT * FROM incidents WHERE siteId = :siteId ORDER BY lastSeen DESC LIMIT :limit") fun incidentsForSite(siteId: Long, limit: Int = 50): Flow<List<IncidentEntity>>
     @Query("SELECT * FROM incidents ORDER BY lastSeen DESC LIMIT :limit") suspend fun incidentList(limit: Int = 100): List<IncidentEntity>
+    @Query("SELECT * FROM incidents WHERE siteId = :siteId ORDER BY lastSeen DESC LIMIT :limit") suspend fun incidentListForSite(siteId: Long, limit: Int = 100): List<IncidentEntity>
     @Query("SELECT * FROM incidents WHERE id = :id LIMIT 1") suspend fun incident(id: Long): IncidentEntity?
-    @Query("SELECT * FROM incidents WHERE correlationKey = :key AND status IN ('NEW', 'INVESTIGATING') LIMIT 1") suspend fun activeIncident(key: String): IncidentEntity?
+    @Query("SELECT * FROM incidents WHERE siteId = :siteId AND correlationKey = :key AND status IN ('NEW', 'INVESTIGATING') LIMIT 1") suspend fun activeIncident(siteId: Long, key: String): IncidentEntity?
     @Insert suspend fun addIncidentHistory(history: IncidentHistoryEntity)
     @Transaction suspend fun updateIncidentWithAudit(incidentId: Long, requestedStatus: IncidentStatus, note: String, updatedAt: Long, audit: SecurityAuditEventEntity): AuditedMutationResult {
         val current = incident(incidentId) ?: return AuditedMutationResult.MISSING
         if (current.status == requestedStatus) return AuditedMutationResult.NO_CHANGE
         requireAuditInserted(audit.copy(sourceRecordId = incidentId.toString(), correlationId = current.correlationKey, evidenceReference = "incident:" + incidentId, details = "previous=" + current.status + ";new=" + requestedStatus))
         saveIncident(current.copy(status = requestedStatus, notes = note.ifBlank { current.notes }, lastSeen = updatedAt))
-        addIncidentHistory(IncidentHistoryEntity(incidentId = incidentId, fromStatus = current.status, toStatus = requestedStatus, note = note, changedAt = updatedAt))
+        addIncidentHistory(IncidentHistoryEntity(incidentId = incidentId, siteId = current.siteId, fromStatus = current.status, toStatus = requestedStatus, note = note, changedAt = updatedAt))
         return AuditedMutationResult.APPLIED
     }
     @Query("SELECT * FROM incident_history WHERE incidentId = :incidentId ORDER BY changedAt DESC") fun incidentHistory(incidentId: Long): Flow<List<IncidentHistoryEntity>>
@@ -469,7 +475,9 @@ interface SecurityDao {
     @Query("SELECT * FROM security_audit_events ORDER BY id") suspend fun auditEventList(): List<SecurityAuditEventEntity>
     @Query("SELECT COUNT(*) FROM findings") suspend fun allFindingCount(): Int
     @Query("SELECT * FROM smart_alerts ORDER BY createdAt DESC") fun smartAlerts(): Flow<List<SmartAlertEntity>>
+    @Query("SELECT * FROM smart_alerts WHERE siteId = :siteId ORDER BY createdAt DESC") fun smartAlertsForSite(siteId: Long): Flow<List<SmartAlertEntity>>
     @Query("SELECT * FROM smart_alerts ORDER BY createdAt DESC") suspend fun smartAlertsNow(): List<SmartAlertEntity>
+    @Query("SELECT * FROM smart_alerts WHERE siteId = :siteId ORDER BY createdAt DESC") suspend fun smartAlertsNowForSite(siteId: Long): List<SmartAlertEntity>
     @Query("SELECT * FROM smart_alerts WHERE id = :id LIMIT 1") suspend fun smartAlert(id: Long): SmartAlertEntity?
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addSmartAlerts(alerts: List<SmartAlertEntity>)
     @Query("UPDATE smart_alerts SET acknowledged = 1 WHERE id = :id") suspend fun acknowledgeSmartAlert(id: Long)
@@ -484,8 +492,9 @@ interface SecurityDao {
     @Query("SELECT * FROM security_control_attestations") suspend fun attestations(): List<SecurityControlAttestationEntity>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveAttestation(attestation: SecurityControlAttestationEntity)
     @Query("SELECT * FROM security_posture_snapshots ORDER BY assessedAt DESC LIMIT :limit") fun postureSnapshots(limit: Int = 24): Flow<List<SecurityPostureSnapshotEntity>>
+    @Query("SELECT * FROM security_posture_snapshots WHERE siteId = :siteId ORDER BY assessedAt DESC LIMIT :limit") fun postureSnapshotsForSite(siteId: Long, limit: Int = 24): Flow<List<SecurityPostureSnapshotEntity>>
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addPostureSnapshot(snapshot: SecurityPostureSnapshotEntity): Long
-    @Query("SELECT * FROM security_posture_snapshots WHERE assessedAt = :assessedAt AND policyVersion = :policyVersion LIMIT 1") suspend fun postureSnapshotAt(assessedAt: Long, policyVersion: String): SecurityPostureSnapshotEntity?
+    @Query("SELECT * FROM security_posture_snapshots WHERE siteId = :siteId AND assessedAt = :assessedAt AND policyVersion = :policyVersion LIMIT 1") suspend fun postureSnapshotAt(siteId: Long, assessedAt: Long, policyVersion: String): SecurityPostureSnapshotEntity?
 
     @Insert suspend fun createAnalystSession(session: AnalystSessionEntity): Long
     @Query("SELECT * FROM analyst_sessions ORDER BY updatedAt DESC") fun analystSessions(): Flow<List<AnalystSessionEntity>>
@@ -502,7 +511,7 @@ interface SecurityDao {
     @Query("SELECT MAX(lastSeen) FROM assets") suspend fun lastObservation(): Long?
 }
 
-@Database(entities = [SiteProfileEntity::class, AssetEntity::class, DiscoverySessionEntity::class, AssessmentSessionEntity::class, DiscoveryObservationEntity::class, AssetChangeEntity::class, FindingEntity::class, SecurityEventEntity::class, IncidentEntity::class, IncidentHistoryEntity::class, AnalystSessionEntity::class, AnalystMessageEntity::class, SecurityAuditEventEntity::class, SmartAlertEntity::class, SecurityControlAttestationEntity::class, SecurityPostureSnapshotEntity::class, TelemetrySourceEntity::class, MdnsAdvertisementEntity::class, ImportedInventoryEntity::class], version = 15, exportSchema = true)
+@Database(entities = [SiteProfileEntity::class, AssetEntity::class, DiscoverySessionEntity::class, AssessmentSessionEntity::class, DiscoveryObservationEntity::class, AssetChangeEntity::class, FindingEntity::class, SecurityEventEntity::class, IncidentEntity::class, IncidentHistoryEntity::class, AnalystSessionEntity::class, AnalystMessageEntity::class, SecurityAuditEventEntity::class, SmartAlertEntity::class, SecurityControlAttestationEntity::class, SecurityPostureSnapshotEntity::class, TelemetrySourceEntity::class, MdnsAdvertisementEntity::class, ImportedInventoryEntity::class], version = 16, exportSchema = true)
 @TypeConverters(Converters::class)
 abstract class SecurityDatabase : RoomDatabase() {
     abstract fun securityDao(): SecurityDao
@@ -651,10 +660,30 @@ abstract class SecurityDatabase : RoomDatabase() {
                 db.execSQL("CREATE UNIQUE INDEX index_imported_inventory_siteId_batchId_sourceRow ON imported_inventory (siteId, batchId, sourceRow)")
             }
         }
+        internal val migration15To16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // security_events is rebuilt so dedupe uniqueness is per site; other tables only gain the column.
+                db.execSQL("CREATE TABLE security_events_new (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, siteId INTEGER NOT NULL, dedupeKey TEXT NOT NULL, sourceTimestamp TEXT NOT NULL, signatureId TEXT NOT NULL, signature TEXT NOT NULL, severity TEXT NOT NULL, sourceIp TEXT NOT NULL, destinationIp TEXT NOT NULL, sensor TEXT NOT NULL, rawReference TEXT NOT NULL, eventType TEXT NOT NULL, sourcePort INTEGER, destinationPort INTEGER, protocol TEXT NOT NULL, originalPriority INTEGER NOT NULL)")
+                db.execSQL("INSERT INTO security_events_new (id, siteId, dedupeKey, sourceTimestamp, signatureId, signature, severity, sourceIp, destinationIp, sensor, rawReference, eventType, sourcePort, destinationPort, protocol, originalPriority) SELECT id, 1, dedupeKey, sourceTimestamp, signatureId, signature, severity, sourceIp, destinationIp, sensor, rawReference, eventType, sourcePort, destinationPort, protocol, originalPriority FROM security_events")
+                db.execSQL("DROP TABLE security_events")
+                db.execSQL("ALTER TABLE security_events_new RENAME TO security_events")
+                db.execSQL("CREATE INDEX index_security_events_siteId ON security_events (siteId)")
+                db.execSQL("CREATE UNIQUE INDEX index_security_events_siteId_dedupeKey ON security_events (siteId, dedupeKey)")
+                db.execSQL("CREATE INDEX index_security_events_sourceTimestamp ON security_events (sourceTimestamp)")
+                db.execSQL("CREATE INDEX index_security_events_signatureId ON security_events (signatureId)")
+                db.execSQL("ALTER TABLE incidents ADD COLUMN siteId INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("CREATE INDEX index_incidents_siteId ON incidents (siteId)")
+                db.execSQL("ALTER TABLE incident_history ADD COLUMN siteId INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE smart_alerts ADD COLUMN siteId INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("CREATE INDEX index_smart_alerts_siteId ON smart_alerts (siteId)")
+                db.execSQL("ALTER TABLE security_posture_snapshots ADD COLUMN siteId INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("CREATE INDEX index_security_posture_snapshots_siteId ON security_posture_snapshots (siteId)")
+            }
+        }
         @Volatile private var instance: SecurityDatabase? = null
         fun get(context: Context): SecurityDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, SecurityDatabase::class.java, "cyberguard.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12, migration12To13, migration13To14, migration14To15)
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12, migration12To13, migration13To14, migration14To15, migration15To16)
                 .build()
                 .also { instance = it }
         }

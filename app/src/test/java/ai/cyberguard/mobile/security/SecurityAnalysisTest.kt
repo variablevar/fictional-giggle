@@ -54,11 +54,19 @@ class SecurityAnalysisTest {
     }
 
     @Test fun correlatorKeepsEvidenceAndAvoidsMalwareClaim() {
-        val event = SecurityEventEntity(1, "a", "time", "99", "Suspicious DNS", FindingSeverity.MEDIUM, "10.0.0.1", "10.0.0.2", rawReference = "fixture")
+        val event = SecurityEventEntity(id = 1, dedupeKey = "a", sourceTimestamp = "time", signatureId = "99", signature = "Suspicious DNS", severity = FindingSeverity.MEDIUM, sourceIp = "10.0.0.1", destinationIp = "10.0.0.2", rawReference = "fixture")
         val incident = IncidentCorrelator.toIncident(listOf(event))
         assertEquals(1, incident.eventCount)
         assertTrue(incident.interpretation.contains("not a confirmed compromise"))
         assertTrue(incident.evidence.contains("1"))
+    }
+
+    @Test fun correlatorKeepsIncidentInsideTheEvidenceSite() {
+        val event = SecurityEventEntity(id = 1, siteId = 7, dedupeKey = "a", sourceTimestamp = "time", signatureId = "99", signature = "Suspicious DNS", severity = FindingSeverity.MEDIUM, sourceIp = "10.0.0.1", destinationIp = "10.0.0.2", rawReference = "fixture")
+        assertEquals(7, IncidentCorrelator.toIncident(listOf(event)).siteId)
+        val existing = IncidentEntity(id = 3, siteId = 4, correlationKey = "k", severity = FindingSeverity.LOW, title = "t", eventCount = 1, firstSeen = 1, lastSeen = 1, evidence = "1", interpretation = "i", confidence = "c", recommendedAction = "r")
+        val updated = IncidentCorrelator.fromEvents(listOf(event), existing)
+        assertEquals(4, updated.siteId)
     }
 
     @Test fun reportIncludesLimitationsAndInventorySummary() {
