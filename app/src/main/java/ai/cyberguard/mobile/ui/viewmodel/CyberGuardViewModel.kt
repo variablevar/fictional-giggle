@@ -154,6 +154,23 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
         if (id == null) flowOf(emptyList()) else dao.analystMessages(id)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Logical map of the handset's attachment and the active site's recorded endpoints — never a measured topology. */
+    val networkMap: StateFlow<ai.cyberguard.mobile.security.NetworkMapModel> = combine(
+        mutableActiveSiteId.flatMapLatest { dao.assetsForSite(it) },
+        currentlyObservedIps,
+        mutableActiveSiteId.flatMapLatest { dao.sessionsForSite(it) }
+    ) { assets, observed, sessions ->
+        val context = networkContextProvider.current()
+        ai.cyberguard.mobile.security.NetworkMapBuilder.build(
+            handsetIp = context.ipAddress, gateway = context.gateway, ssid = context.ssid,
+            latestScope = sessions.firstOrNull { it.status == DiscoveryStatus.COMPLETED && it.observationsComplete }?.scope,
+            assets = assets, observedIps = observed
+        )
+    }.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5_000),
+        ai.cyberguard.mobile.security.NetworkMapBuilder.build(null, null, null, null, emptyList(), emptySet())
+    )
+
     val uiState: StateFlow<SecurityUiState> = combine(
         mutableActiveSiteId.flatMapLatest { dao.assetsForSite(it) },
         mutableActiveSiteId.flatMapLatest { dao.findingsForSite(it) },

@@ -28,7 +28,9 @@ Latest verification (Sprint 7 audit timeline, 2026-11-28): `:app:testDebugUnitTe
 
 Latest verification (Sprint 8 evidence retention, 2026-11-28): `:app:testDebugUnitTest` **143 passed, 0 failed** (28 suites), `:app:assembleDebug` exit 0, `:app:lintDebug` exit 0. Focused `:app:connectedDebugAndroidTest` on Sony SOG06/Android 14 passed **1/1** for `EvidenceRetentionTest` (eligible rows pruned, ineligible rows and session summaries preserved, prune audited atomically, empty second pass appends nothing). Huawei FIG-LX1/API 28 re-verification remains pending.
 
-Latest verification (Sprint 6 SSDP, 2026-11-28): `:app:testDebugUnitTest` **147 passed, 0 failed** (29 suites), `:app:assembleDebug` exit 0, `:app:lintDebug` exit 0 (one self-introduced indentation lint error found and fixed). Focused `:app:connectedDebugAndroidTest` on Sony SOG06/Android 14 passed **2/2** for `SsdpAdvertisementMigrationTest` (16→17) and the updated `EvidenceRetentionTest` (SSDP rows included in the prune). Huawei FIG-LX1/API 28 re-verification remains pending.
+- Sprint 6 network map (2026-11-28): a logical map screen built from CyberGuard's own records only — the handset's Wi-Fi attachment (IP/SSID/gateway) and the active site's recorded assets, sorted numerically, with operator-name/hostname label precedence and no fabricated vendor, OS, or topology. The screen states plainly that it is not a measured topology. `security/NetworkMapModel.kt` is pure and JVM-tested; the screen itself has no dedicated Compose test yet.
+
+Latest verification (Sprint 6 network map, 2026-11-28): `:app:testDebugUnitTest` **150 passed, 0 failed** (30 suites), `:app:assembleDebug` exit 0, `:app:lintDebug` exit 0. **Full `:app:connectedDebugAndroidTest` on Sony SOG06/Android 14 passed 40/40.** Huawei FIG-LX1/API 28 re-verification remains pending.
 
 Latest verification: `:app:testDebugUnitTest` passed after schema v15. Focused `:app:connectedDebugAndroidTest` on Sony SOG06/Android 14 passed **1/1** for `SiteScopedAssetMigrationTest` (v14→v15 asset preservation and same-IP separation by site). The earlier full Sony suite passed 29/29 after schema v13; full-suite rerun and Huawei FIG-LX1/API 28 re-verification remain pending.
 
@@ -93,7 +95,7 @@ Latest verification (monitoring site binding, 2026-11-28): `:app:testDebugUnitTe
 | Post-scan results screen | VERIFIED_WORKING (2026-11-23) | Auto-navigates after successful manual scan only; coverage stats incl. 254-cap truncation warning; ownership vs security flags separated; historic-vs-current labels; 5 device-verified Compose tests |
 | Multi-site client records (create / switch / archive; per-site evidence isolation; non-destructive archive; audited lifecycle) | IMPLEMENTED (local + focused device verification 2026-11-28) | `SecurityDatabase.kt` site DAO transactions, `SiteProfilePolicy.kt`, Settings site card, `SiteProfileAuditTest` (2 device tests) |
 | SSDP/UPnP discovery (M-SEARCH, 3 s budget, ≤20 responses, multicast lock always released, self-reported provenance, **persisted per session in `ssdp_advertisements` (schema v17)**, LOCATION never fetched, shown on scan and results screens) | IMPLEMENTED (local + focused device verification 2026-11-28; FIG-LX1 re-run pending) | `monitoring/SsdpDiscovery.kt`, `SsdpResponseParserTest` (4 JVM tests), `SsdpAdvertisementMigrationTest` |
-| Network map | NOT_IMPLEMENTED | — |
+| Network map (logical view of handset attachment + active-site recorded endpoints; honest non-topology wording; numeric ordering; label precedence with no fabrication) | IMPLEMENTED (local + full device suite 2026-11-28) | `security/NetworkMapModel.kt` (3 JVM tests), `NetworkMapScreen` |
 | mDNS/DNS-SD discovery (NsdManager, 10 service types, 5 s budget, ≤10 resolutions, multicast lock always released, self-reported provenance, hostname enrichment of known assets, **persisted per session in `mdns_advertisements` (schema v11), shown on the results screen**) | VERIFIED_WORKING (Sony SOG06, Android 14, 2026-11-27; FIG-LX1 re-run pending) | `monitoring/MdnsDiscovery.kt`, `MdnsResultProcessorTest` (3 JVM tests), `MdnsAdvertisementPersistenceTest` (incl. real MigrationTestHelper 10→11) |
 | ARP-table MAC enrichment + OUI vendor (kernel ARP = genuine-communication evidence only; invalid IPs/multicast excluded; randomised/locally administered MACs never vendor-labelled; stored MAC never overwritten by IP reuse) | VERIFIED_WORKING (Sony SOG06, Android 14, 2026-11-27; FIG-LX1 re-run pending) | `security/NetworkContextEnrichment.kt` (7 JVM tests), wired into `NetworkDiscovery.scan` |
 | Local network context (SSID/gateway/DNS/own IP + suggested scope chip on the Scan screen) | VERIFIED_WORKING (Sony SOG06, Android 14, 2026-11-27; FIG-LX1 re-run pending) | `monitoring/LocalNetworkContextProvider.kt` |
@@ -135,9 +137,9 @@ All P0 audit-integrity defects from Sprint 1 are **closed and device-verified** 
 
 1. ~~Sprint 0 audit~~ / ~~Sprint 1 audit integrity~~ / ~~Sprint 2 post-scan results~~ / ~~Sprint 3 monitoring (A+B, connectivity, state machine)~~ — done and device-verified.
 2. ~~Sprint 4: notification system (channels, cooldowns, quiet hours, tap-to-evidence, sound) + alerts from background scans~~ — done 2026-11-28 (Phase 1 notification foundation).
-3. Sprint 5–6: mDNS/SSDP providers, network map — mDNS/DNS-SD done (Sprint 5); SSDP done 2026-11-28 (Sprint 6); network map remains — **next**.
+3. ~~Sprint 5–6: mDNS/SSDP providers, network map~~ — mDNS/DNS-SD done (Sprint 5); SSDP done 2026-11-28; network map done 2026-11-28.
 4. ~~Sprint 7–8: audit search/filter/pagination, CSV/JSONL export, retention~~ — audit timeline done 2026-11-28 (Sprint 7); bounded evidence retention done 2026-11-28 (Sprint 8); export delivered in the Phase 2/3 work.
-5. Sprint 9: release hardening.
+5. Sprint 9: release hardening — **next**.
 
 ### Sprint 3B operational notes (verified 2026-11-24)
 

@@ -93,6 +93,7 @@ private val destinations = listOf(
             composable("feedback") { FeedbackScreen(state, nav, shareFeedback) }
             composable("analyst") { AnalystScreen(viewModel, nav) }
             composable("name_devices") { GuidedNamingScreen(state, viewModel, nav) }
+            composable("network_map") { NetworkMapScreen(viewModel, nav) }
             composable("device/{id}") { entry -> DeviceDetail(state.assets.firstOrNull { it.id == entry.arguments?.getString("id")?.toLongOrNull() }, viewModel, nav) }
             composable("finding/{id}") { entry -> IncidentDetail(state.findings.firstOrNull { it.id == entry.arguments?.getString("id")?.toLongOrNull() }, viewModel, nav) }
             composable("incident_record/{id}") { entry -> CorrelatedIncidentDetail(state.incidents.firstOrNull { it.id == entry.arguments?.getString("id")?.toLongOrNull() }, nav) }
@@ -120,6 +121,7 @@ private val destinations = listOf(
         item { QuickActionCard("Security alerts", "Review evidence-backed network changes and sensor alerts.", { nav.navigate("smart_alerts") }) }
         item { QuickActionCard("Security audit", "View recorded discovery and operator actions.", { nav.navigate("audit") }) }
         item { QuickActionCard("Security posture", "Run an evidence-based posture assessment.", { nav.navigate("posture") }) }
+        item { QuickActionCard("Network map", "Logical view of this device and recorded endpoints — not a measured topology.", { nav.navigate("network_map") }) }
         item { SectionHeader("Quick actions") }
         item { QuickActionCard("Start authorised discovery", "Review the approved private subnet before probing.", { nav.navigate("discovery") }) }
         item { QuickActionCard("Import Suricata EVE JSONL", "Select an authorised local sensor export.", importLogs) }
@@ -128,6 +130,40 @@ private val destinations = listOf(
         item { SectionHeader("Recent findings", "View all") { nav.navigate("incidents") } }
         item { ActivityTimeline(state.findings) { nav.navigate("finding/" + it.id) } }
         item { NetworkCoverageCard() }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun NetworkMapScreen(viewModel: CyberGuardViewModel, nav: NavHostController) {
+    val map by viewModel.networkMap.collectAsStateWithLifecycle()
+    LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
+        item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
+        item { SectionHeader("Network map") }
+        item { Text(map.explanation, color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
+            Text("This device", style = MaterialTheme.typography.titleSmall)
+            Text("Handset IP: " + (map.handsetIp ?: "not connected to Wi-Fi"), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            map.ssid?.let { Text("Wi-Fi network: " + it, color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+            Text("Reported gateway: " + (map.gateway ?: "unknown"), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Text("Latest approved range: " + (map.latestScope ?: "no completed check yet"), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+        } } }
+        if (map.nodes.isEmpty()) item { EmptyState("No recorded endpoints", "Run an authorised check to add endpoints to this view.") }
+        else item { FlowRow(horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
+            map.nodes.forEach { node ->
+                ElevatedCard(Modifier.clickable(enabled = node.assetId != null) { nav.navigate("device/" + node.assetId) }.testTag("map_node_" + node.ipAddress)) {
+                    Column(Modifier.padding(CyberGuardSpacing.sm), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
+                        Text(node.label, style = MaterialTheme.typography.titleSmall)
+                        Text(node.ipAddress, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            if (node.observedInLatestCheck) "Answered latest check" else "Not in latest check",
+                            color = if (node.observedInLatestCheck) Cyan else SecondaryText,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                        if (node.trusted) Text("Marked as yours", color = Amber, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        } }
     }
 }
 
