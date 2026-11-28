@@ -126,6 +126,9 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
     val monitoring: StateFlow<MonitoringStatus> = mutableMonitoring.asStateFlow()
     private val networkContextProvider = ai.cyberguard.mobile.monitoring.LocalNetworkContextProvider(application)
     private val mdnsDiscovery = ai.cyberguard.mobile.monitoring.MdnsDiscovery(application)
+    private val ssdpDiscovery = ai.cyberguard.mobile.monitoring.SsdpDiscovery(application)
+    private val mutableSsdp = MutableStateFlow<List<ai.cyberguard.mobile.monitoring.SsdpAdvertisement>>(emptyList())
+    val ssdpAdvertisements: StateFlow<List<ai.cyberguard.mobile.monitoring.SsdpAdvertisement>> = mutableSsdp.asStateFlow()
     private val mutableMdns = MutableStateFlow<List<ai.cyberguard.mobile.monitoring.MdnsAdvertisement>>(emptyList())
     val mdnsAdvertisements: StateFlow<List<ai.cyberguard.mobile.monitoring.MdnsAdvertisement>> = mutableMdns.asStateFlow()
     private val mutableCompletedDiscoverySession = MutableStateFlow<Long?>(null)
@@ -182,7 +185,8 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
             changes = dao.assetChangesForSession(sessionId),
             assets = dao.assetListForSite(session.siteId),
             unresolvedFindings = dao.findingListForSite(session.siteId),
-            mdnsAdvertisements = dao.mdnsForSession(sessionId)
+            mdnsAdvertisements = dao.mdnsForSession(sessionId),
+            ssdpAdvertisements = dao.ssdpForSession(sessionId)
         )
     }
 
@@ -376,6 +380,15 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
                         dao.saveAsset(asset.copy(hostname = ai.cyberguard.mobile.monitoring.MdnsResultProcessor.advertisedNameToHostname(ad.name)))
                     }
                 }
+                // Time-bounded SSDP M-SEARCH: self-reported UPnP advertisements only; failures never fail the scan.
+                val ssdpAds = runCatching { ssdpDiscovery.discover() }.getOrDefault(emptyList())
+                mutableSsdp.value = ssdpAds
+                dao.addSsdpAdvertisements(ssdpAds.map { ad ->
+                    SsdpAdvertisementEntity(
+                        discoverySessionId = result.sessionId, host = ad.host.take(64), st = ad.st,
+                        server = ad.server, location = ad.location, usn = ad.usn, observedAt = ad.observedAt
+                    )
+                })
                 val needNaming = dao.assetList().count { !it.trusted }
                 mutable.update { it.copy(scanning = false, lastScan = ai.cyberguard.mobile.security.PlainEnglishPresenter.scanCompletionLine(result.checked, result.reachable, result.newAssets, needNaming)) }
                 mutableCompletedDiscoverySession.value = result.sessionId

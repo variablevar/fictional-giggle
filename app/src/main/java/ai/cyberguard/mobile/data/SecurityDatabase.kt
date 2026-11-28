@@ -289,6 +289,23 @@ data class MdnsAdvertisementEntity(
     val evidenceQuality: AuditEvidenceQuality = AuditEvidenceQuality.REPORTED
 )
 
+@Entity(
+    tableName = "ssdp_advertisements",
+    indices = [Index("observedAt"), Index(value = ["discoverySessionId", "host", "st", "usn"], unique = true)]
+)
+data class SsdpAdvertisementEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val discoverySessionId: Long,
+    val host: String,
+    val st: String,
+    val server: String? = null,
+    val location: String? = null,
+    val usn: String? = null,
+    val observedAt: Long,
+    val sourceMethod: String = "SSDP M-SEARCH (self-reported)",
+    val evidenceQuality: AuditEvidenceQuality = AuditEvidenceQuality.REPORTED
+)
+
 class Converters {
     @TypeConverter fun fromAssetStatus(value: AssetStatus) = value.name
     @TypeConverter fun toAssetStatus(value: String) = AssetStatus.valueOf(value)
@@ -462,6 +479,10 @@ interface SecurityDao {
         addImportedInventory(rows)
     }
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addMdnsAdvertisements(advertisements: List<MdnsAdvertisementEntity>)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addSsdpAdvertisements(advertisements: List<SsdpAdvertisementEntity>)
+    @Query("SELECT * FROM ssdp_advertisements WHERE discoverySessionId = :sessionId ORDER BY host") suspend fun ssdpForSession(sessionId: Long): List<SsdpAdvertisementEntity>
+    @Query("DELETE FROM ssdp_advertisements WHERE discoverySessionId IN (SELECT id FROM discovery_sessions WHERE completedAt IS NOT NULL AND completedAt < :cutoff)")
+    suspend fun pruneSsdpAdvertisementsBefore(cutoff: Long): Int
     @Query("DELETE FROM discovery_observations WHERE sessionId IN (SELECT id FROM discovery_sessions WHERE completedAt IS NOT NULL AND completedAt < :cutoff)")
     suspend fun pruneDiscoveryObservationsBefore(cutoff: Long): Int
     @Query("DELETE FROM mdns_advertisements WHERE discoverySessionId IN (SELECT id FROM discovery_sessions WHERE completedAt IS NOT NULL AND completedAt < :cutoff)")
@@ -473,12 +494,13 @@ interface SecurityDao {
      * transaction; a failed audit insert rolls the deletions back. Sessions,
      * findings, incidents, and the audit ledger itself are never touched.
      */
-    @Transaction suspend fun pruneExpiredEvidenceWithAudit(cutoff: Long, audit: (observations: Int, mdns: Int, alerts: Int) -> SecurityAuditEventEntity): Int {
+    @Transaction suspend fun pruneExpiredEvidenceWithAudit(cutoff: Long, audit: (observations: Int, mdns: Int, ssdp: Int, alerts: Int) -> SecurityAuditEventEntity): Int {
         val observations = pruneDiscoveryObservationsBefore(cutoff)
         val mdns = pruneMdnsAdvertisementsBefore(cutoff)
+        val ssdp = pruneSsdpAdvertisementsBefore(cutoff)
         val alerts = pruneAcknowledgedSmartAlertsBefore(cutoff)
-        val total = observations + mdns + alerts
-        if (total > 0) requireAuditInserted(audit(observations, mdns, alerts))
+        val total = observations + mdns + ssdp + alerts
+        if (total > 0) requireAuditInserted(audit(observations, mdns, ssdp, alerts))
         return total
     }
     @Query("SELECT * FROM mdns_advertisements WHERE discoverySessionId = :sessionId ORDER BY name") suspend fun mdnsForSession(sessionId: Long): List<MdnsAdvertisementEntity>
@@ -548,7 +570,7 @@ interface SecurityDao {
     @Query("SELECT MAX(lastSeen) FROM assets") suspend fun lastObservation(): Long?
 }
 
-@Database(entities = [SiteProfileEntity::class, AssetEntity::class, DiscoverySessionEntity::class, AssessmentSessionEntity::class, DiscoveryObservationEntity::class, AssetChangeEntity::class, FindingEntity::class, SecurityEventEntity::class, IncidentEntity::class, IncidentHistoryEntity::class, AnalystSessionEntity::class, AnalystMessageEntity::class, SecurityAuditEventEntity::class, SmartAlertEntity::class, SecurityControlAttestationEntity::class, SecurityPostureSnapshotEntity::class, TelemetrySourceEntity::class, MdnsAdvertisementEntity::class, ImportedInventoryEntity::class], version = 16, exportSchema = true)
+@Database(entities = [SiteProfileEntity::class, AssetEntity::class, DiscoverySessionEntity::class, AssessmentSessionEntity::class, DiscoveryObservationEntity::class, AssetChangeEntity::class, FindingEntity::class, SecurityEventEntity::class, IncidentEntity::class, IncidentHistoryEntity::class, AnalystSessionEntity::class, AnalystMessageEntity::class, SecurityAuditEventEntity::class, SmartAlertEntity::class, SecurityControlAttestationEntity::class, SecurityPostureSnapshotEntity::class, TelemetrySourceEntity::class, MdnsAdvertisementEntity::class, ImportedInventoryEntity::class, SsdpAdvertisementEntity::class], version = 17, exportSchema = true)
 @TypeConverters(Converters::class)
 abstract class SecurityDatabase : RoomDatabase() {
     abstract fun securityDao(): SecurityDao
@@ -717,10 +739,17 @@ abstract class SecurityDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX index_security_posture_snapshots_siteId ON security_posture_snapshots (siteId)")
             }
         }
+        internal val migration16To17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS ssdp_advertisements (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, discoverySessionId INTEGER NOT NULL, host TEXT NOT NULL, st TEXT NOT NULL, server TEXT, location TEXT, usn TEXT, observedAt INTEGER NOT NULL, sourceMethod TEXT NOT NULL, evidenceQuality TEXT NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_ssdp_advertisements_observedAt ON ssdp_advertisements (observedAt)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_ssdp_advertisements_discoverySessionId_host_st_usn ON ssdp_advertisements (discoverySessionId, host, st, usn)")
+            }
+        }
         @Volatile private var instance: SecurityDatabase? = null
         fun get(context: Context): SecurityDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, SecurityDatabase::class.java, "cyberguard.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12, migration12To13, migration13To14, migration14To15, migration15To16)
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12, migration12To13, migration13To14, migration14To15, migration15To16, migration16To17)
                 .build()
                 .also { instance = it }
         }

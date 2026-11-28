@@ -375,6 +375,7 @@ private val destinations = listOf(
     val scannerComparison by viewModel.scannerComparison.collectAsStateWithLifecycle()
     val completedSession by viewModel.completedDiscoverySession.collectAsStateWithLifecycle()
     val mdnsAds by viewModel.mdnsAdvertisements.collectAsStateWithLifecycle()
+    val ssdpAds by viewModel.ssdpAdvertisements.collectAsStateWithLifecycle()
     LaunchedEffect(completedSession) {
         completedSession?.let { sessionId ->
             viewModel.consumeCompletedDiscoveryNavigation()
@@ -433,6 +434,16 @@ private val destinations = listOf(
                 ElevatedCard(Modifier.fillMaxWidth().testTag("mdns_" + ad.name)) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
                     Text(ad.name, style = MaterialTheme.typography.titleSmall)
                     Text(ad.serviceType.removeSuffix(".") + " · " + (ad.host ?: "address unresolved") + ":" + ad.port, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                } }
+            }
+        }
+        if (ssdpAds.isNotEmpty()) {
+            item { SectionHeader("Advertised devices (SSDP/UPnP)") }
+            item { Text("Self-reported SSDP/UPnP advertisements; they do not prove device identity. Description URLs are recorded as text only and are never fetched.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+            items(ssdpAds, key = { it.host + it.st + (it.usn ?: "") }) { ad ->
+                ElevatedCard(Modifier.fillMaxWidth().testTag("ssdp_" + ad.host + "_" + ad.st)) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
+                    Text(ad.st, style = MaterialTheme.typography.titleSmall)
+                    Text(ad.host + (ad.server?.let { " · " + it } ?: ""), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
                 } }
             }
         }
@@ -597,6 +608,17 @@ private val destinations = listOf(
                 ElevatedCard(Modifier.fillMaxWidth().testTag("mdns_result_" + ad.id)) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
                     Text(ad.name, style = MaterialTheme.typography.titleSmall)
                     Text(ad.serviceType.removeSuffix(".") + " · " + (ad.host ?: "address unresolved") + ":" + ad.port, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                    Text(ad.sourceMethod, color = SecondaryText, style = MaterialTheme.typography.labelSmall)
+                } }
+            }
+        }
+        if (results.ssdpAdvertisements.isNotEmpty()) {
+            item { SectionHeader("Advertised devices (SSDP/UPnP)") }
+            item { Text("Self-reported advertisements recorded for this check; not verified identity. Description URLs are recorded as text only and are never fetched.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+            items(results.ssdpAdvertisements, key = { it.id }) { ad ->
+                ElevatedCard(Modifier.fillMaxWidth().testTag("ssdp_result_" + ad.id)) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
+                    Text(ad.st, style = MaterialTheme.typography.titleSmall)
+                    Text(ad.host + (ad.server?.let { " · " + it } ?: ""), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
                     Text(ad.sourceMethod, color = SecondaryText, style = MaterialTheme.typography.labelSmall)
                 } }
             }

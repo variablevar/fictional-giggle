@@ -149,8 +149,8 @@ object AlertPipeline {
         // the prune and its audit record commit atomically.
         val now = System.currentTimeMillis()
         val cutoff = ai.cyberguard.mobile.security.EvidenceRetentionPolicy.cutoffEpochMillis(now)
-        dao.pruneExpiredEvidenceWithAudit(cutoff) { observations, mdns, alerts ->
-            ai.cyberguard.mobile.security.AuditEventFactory.evidenceRetentionApplied(observations, mdns, alerts, cutoff, now)
+        dao.pruneExpiredEvidenceWithAudit(cutoff) { observations, mdns, ssdp, alerts ->
+            ai.cyberguard.mobile.security.AuditEventFactory.evidenceRetentionApplied(observations, mdns, ssdp, alerts, cutoff, now)
         }
     }
 

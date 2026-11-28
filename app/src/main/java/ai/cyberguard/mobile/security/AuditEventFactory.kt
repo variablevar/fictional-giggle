@@ -160,6 +160,7 @@ object AuditEventFactory {
     fun evidenceRetentionApplied(
         prunedObservations: Int,
         prunedMdns: Int,
+        prunedSsdp: Int,
         prunedAlerts: Int,
         cutoff: Long,
         now: Long = System.currentTimeMillis()
@@ -174,7 +175,7 @@ object AuditEventFactory {
         action = "Applied evidence retention",
         outcome = AuditOutcome.SUCCESS,
         summary = ("Expired " + prunedObservations + " probe observation(s), " + prunedMdns +
-            " mDNS record(s), " + prunedAlerts + " acknowledged alert(s) beyond the retention window").take(500),
+            " mDNS record(s), " + prunedSsdp + " SSDP record(s), " + prunedAlerts + " acknowledged alert(s) beyond the retention window").take(500),
         details = "cutoff=" + cutoff,
         evidenceQuality = AuditEvidenceQuality.OBSERVED
     )

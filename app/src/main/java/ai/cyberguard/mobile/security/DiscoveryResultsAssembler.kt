@@ -39,7 +39,9 @@ data class DiscoveryResults(
     val newlyObservedCount: Int,
     val limitation: String,
     /** Self-reported mDNS advertisements recorded for this session; never part of TCP comparability. */
-    val mdnsAdvertisements: List<ai.cyberguard.mobile.data.MdnsAdvertisementEntity> = emptyList()
+    val mdnsAdvertisements: List<ai.cyberguard.mobile.data.MdnsAdvertisementEntity> = emptyList(),
+    /** Self-reported SSDP/UPnP advertisements recorded for this session; description URLs are never fetched. */
+    val ssdpAdvertisements: List<ai.cyberguard.mobile.data.SsdpAdvertisementEntity> = emptyList()
 )
 
 /** Assembles the post-scan review view from stored evidence only. Pure and JVM-testable. */
@@ -52,7 +54,8 @@ object DiscoveryResultsAssembler {
         changes: List<AssetChangeEntity>,
         assets: List<AssetEntity>,
         unresolvedFindings: List<FindingEntity>,
-        mdnsAdvertisements: List<ai.cyberguard.mobile.data.MdnsAdvertisementEntity> = emptyList()
+        mdnsAdvertisements: List<ai.cyberguard.mobile.data.MdnsAdvertisementEntity> = emptyList(),
+        ssdpAdvertisements: List<ai.cyberguard.mobile.data.SsdpAdvertisementEntity> = emptyList()
     ): DiscoveryResults {
         val complete = session.status == DiscoveryStatus.COMPLETED && session.observationsComplete
         val sessionChanges = changes.filter { it.currentSessionId == session.id }
@@ -106,7 +109,8 @@ object DiscoveryResultsAssembler {
                 "Positive TCP responses confirm approved-port reachability at scan time only; they do not prove device identity or complete LAN coverage."
             else
                 "This check did not complete with full recorded coverage; results are partial and must not be compared with complete checks.",
-            mdnsAdvertisements = mdnsAdvertisements
+            mdnsAdvertisements = mdnsAdvertisements,
+            ssdpAdvertisements = ssdpAdvertisements
         )
     }
 }

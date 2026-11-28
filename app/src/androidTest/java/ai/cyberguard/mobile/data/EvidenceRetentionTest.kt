@@ -42,6 +42,9 @@ class EvidenceRetentionTest {
         dao.addMdnsAdvertisements(listOf(
             MdnsAdvertisementEntity(discoverySessionId = oldSession, name = "Printer", serviceType = "_ipp._tcp", host = "192.168.1.2", port = 631, observedAt = cutoff - 5)
         ))
+        dao.addSsdpAdvertisements(listOf(
+            SsdpAdvertisementEntity(discoverySessionId = oldSession, host = "192.168.1.1", st = "upnp:rootdevice", server = "fixture", observedAt = cutoff - 5)
+        ))
         val recentSession = dao.startSession(
             DiscoverySessionEntity(scope = "192.168.1.0/24", startedAt = now - 100, completedAt = now - 50, status = DiscoveryStatus.COMPLETED)
         )
@@ -55,21 +58,22 @@ class EvidenceRetentionTest {
         ))
 
         val auditsBefore = dao.auditEventList().size
-        val pruned = dao.pruneExpiredEvidenceWithAudit(cutoff) { observations, mdns, alerts ->
-            AuditEventFactory.evidenceRetentionApplied(observations, mdns, alerts, cutoff, now)
+        val pruned = dao.pruneExpiredEvidenceWithAudit(cutoff) { observations, mdns, ssdp, alerts ->
+            AuditEventFactory.evidenceRetentionApplied(observations, mdns, ssdp, alerts, cutoff, now)
         }
 
-        assertEquals(3, pruned)
+        assertEquals(4, pruned)
         assertTrue(dao.discoveryObservations(oldSession).isEmpty())
         assertTrue(dao.mdnsForSession(oldSession).isEmpty())
+        assertTrue(dao.ssdpForSession(oldSession).isEmpty())
         assertEquals(1, dao.discoveryObservations(recentSession).size)
         assertEquals(listOf("old unack", "recent ack"), dao.smartAlertsNow().map { it.title }.sorted())
         assertEquals(auditsBefore + 1, dao.auditEventList().size)
         assertEquals(AuditEventCategory.EVIDENCE_RETENTION_APPLIED, dao.auditEventList().last().category)
 
         // A second pass with nothing expired appends no audit row.
-        val second = dao.pruneExpiredEvidenceWithAudit(cutoff) { observations, mdns, alerts ->
-            AuditEventFactory.evidenceRetentionApplied(observations, mdns, alerts, cutoff, now)
+        val second = dao.pruneExpiredEvidenceWithAudit(cutoff) { observations, mdns, ssdp, alerts ->
+            AuditEventFactory.evidenceRetentionApplied(observations, mdns, ssdp, alerts, cutoff, now)
         }
         assertEquals(0, second)
         assertEquals(auditsBefore + 1, dao.auditEventList().size)
