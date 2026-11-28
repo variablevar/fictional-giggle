@@ -483,6 +483,8 @@ interface SecurityDao {
         }
     }
     @Query("SELECT * FROM security_audit_events ORDER BY id DESC LIMIT :limit") fun auditEvents(limit: Int = 200): Flow<List<SecurityAuditEventEntity>>
+    @Query("SELECT * FROM security_audit_events WHERE (:category IS NULL OR category = :category) AND (:query = '' OR summary LIKE '%' || :query || '%' OR details LIKE '%' || :query || '%' OR evidenceReference LIKE '%' || :query || '%') ORDER BY id DESC LIMIT :limit")
+    fun auditTimeline(category: String?, query: String, limit: Int): Flow<List<SecurityAuditEventEntity>>
     @Query("SELECT * FROM security_audit_events WHERE category = :category ORDER BY id DESC LIMIT :limit") fun auditEventsByCategory(category: AuditEventCategory, limit: Int = 200): Flow<List<SecurityAuditEventEntity>>
     @Query("SELECT * FROM security_audit_events WHERE assetId = :assetId ORDER BY id DESC LIMIT :limit") fun auditEventsForAsset(assetId: Long, limit: Int = 200): Flow<List<SecurityAuditEventEntity>>
     @Query("SELECT * FROM security_audit_events WHERE discoverySessionId = :sessionId ORDER BY id DESC LIMIT :limit") fun auditEventsForSession(sessionId: Long, limit: Int = 200): Flow<List<SecurityAuditEventEntity>>

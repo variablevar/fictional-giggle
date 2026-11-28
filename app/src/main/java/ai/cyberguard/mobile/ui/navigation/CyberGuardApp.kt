@@ -149,12 +149,33 @@ private val destinations = listOf(
 }
 
 @Composable private fun AuditScreen(viewModel: CyberGuardViewModel, nav: NavHostController) {
-    val events by viewModel.auditEvents.collectAsStateWithLifecycle()
+    val events by viewModel.auditTimeline.collectAsStateWithLifecycle()
+    val filter by viewModel.auditFilter.collectAsStateWithLifecycle()
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
         item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
         item { SectionHeader("Security audit") }
         item { Text("Append-only local record of supported observations and operator actions. Local database integrity is not proof against full device compromise.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
-        if (events.isEmpty()) item { EmptyState("No audit events", "New discovery completions and supported operator actions are recorded here.") }
+        item { OutlinedTextField(
+            value = filter.query,
+            onValueChange = { viewModel.setAuditQuery(it) },
+            label = { Text("Search summary, details, or evidence reference") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("audit_search")
+        ) }
+        item { var expanded by remember { mutableStateOf(false) }
+            Box {
+                OutlinedButton(onClick = { expanded = true }, modifier = Modifier.testTag("audit_category_filter")) {
+                    Text(filter.category?.name?.replace('_', ' ') ?: "All categories")
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    DropdownMenuItem(text = { Text("All categories") }, onClick = { viewModel.setAuditCategory(null); expanded = false })
+                    AuditEventCategory.entries.forEach { category ->
+                        DropdownMenuItem(text = { Text(category.name.replace('_', ' ')) }, onClick = { viewModel.setAuditCategory(category); expanded = false })
+                    }
+                }
+            }
+        }
+        if (events.isEmpty()) item { EmptyState("No matching audit events", "New discovery completions and supported operator actions are recorded here; adjust the search or category filter.") }
         else items(events, key = { it.id }) { event ->
             ElevatedCard(Modifier.fillMaxWidth().testTag("audit_event_" + event.id)) {
                 Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
@@ -163,6 +184,9 @@ private val destinations = listOf(
                     Text(event.evidenceReference ?: event.sourceRecordId ?: "No source reference", color = SecondaryText, style = MaterialTheme.typography.labelSmall)
                 }
             }
+        }
+        if (ai.cyberguard.mobile.security.AuditQueryPolicy.canLoadMore(events.size, filter.pages)) {
+            item { OutlinedButton(onClick = { viewModel.loadMoreAuditEvents() }, modifier = Modifier.fillMaxWidth().testTag("audit_load_more")) { Text("Load older events") } }
         }
     }
 }

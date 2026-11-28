@@ -49,6 +49,8 @@ data class AnalystRequestState(
     val error: String? = null
 )
 
+data class AuditTimelineFilter(val category: AuditEventCategory? = null, val query: String = "", val pages: Int = 1)
+
 data class SecurityUiState(
     val assets: List<AssetEntity> = emptyList(),
     val findings: List<FindingEntity> = emptyList(),
@@ -95,6 +97,22 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val auditEvents: StateFlow<List<SecurityAuditEventEntity>> = dao.auditEvents()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val mutableAuditFilter = MutableStateFlow(AuditTimelineFilter())
+    val auditFilter: StateFlow<AuditTimelineFilter> = mutableAuditFilter.asStateFlow()
+    /** Filtered, paged audit timeline for the audit screen; [auditEvents] stays the unfiltered latest-200 stream. */
+    val auditTimeline: StateFlow<List<SecurityAuditEventEntity>> = mutableAuditFilter
+        .flatMapLatest { filter ->
+            dao.auditTimeline(
+                filter.category?.name,
+                ai.cyberguard.mobile.security.AuditQueryPolicy.sanitise(filter.query),
+                ai.cyberguard.mobile.security.AuditQueryPolicy.limitFor(filter.pages)
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun setAuditCategory(category: AuditEventCategory?) = mutableAuditFilter.update { it.copy(category = category, pages = 1) }
+    fun setAuditQuery(query: String) = mutableAuditFilter.update { it.copy(query = query, pages = 1) }
+    fun loadMoreAuditEvents() = mutableAuditFilter.update { it.copy(pages = it.pages + 1) }
     val importedInventory: StateFlow<List<ImportedInventoryEntity>> = mutableActiveSiteId
         .flatMapLatest { dao.importedInventoryForSite(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
