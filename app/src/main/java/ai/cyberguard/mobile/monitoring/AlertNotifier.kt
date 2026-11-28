@@ -145,6 +145,13 @@ object AlertPipeline {
         val changes = dao.assetChangesForSession(sessionId)
         dao.addSmartAlerts(ai.cyberguard.mobile.security.SmartAlertRuleEngine.evaluateChanges(changes))
         deliverUnnotified(context, dao, dao.session(sessionId)?.siteId ?: ai.cyberguard.mobile.data.SiteProfileIds.LEGACY)
+        // Retention runs after a completed check so the database stays bounded;
+        // the prune and its audit record commit atomically.
+        val now = System.currentTimeMillis()
+        val cutoff = ai.cyberguard.mobile.security.EvidenceRetentionPolicy.cutoffEpochMillis(now)
+        dao.pruneExpiredEvidenceWithAudit(cutoff) { observations, mdns, alerts ->
+            ai.cyberguard.mobile.security.AuditEventFactory.evidenceRetentionApplied(observations, mdns, alerts, cutoff, now)
+        }
     }
 
     suspend fun processImportedFindings(

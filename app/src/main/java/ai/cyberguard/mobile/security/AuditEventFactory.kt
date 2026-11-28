@@ -156,6 +156,29 @@ object AuditEventFactory {
         evidenceQuality = AuditEvidenceQuality.OBSERVED
     )
 
+    /** Records one retention pass; the prune and this event commit or roll back together. */
+    fun evidenceRetentionApplied(
+        prunedObservations: Int,
+        prunedMdns: Int,
+        prunedAlerts: Int,
+        cutoff: Long,
+        now: Long = System.currentTimeMillis()
+    ) = SecurityAuditEventEntity(
+        eventId = UUID.randomUUID().toString(),
+        idempotencyKey = "retention:" + UUID.randomUUID().toString(),
+        category = AuditEventCategory.EVIDENCE_RETENTION_APPLIED,
+        severity = AuditSeverity.INFO,
+        eventTime = now, recordedAt = now,
+        sourceType = "EvidenceRetention",
+        actorType = AuditActorType.SYSTEM,
+        action = "Applied evidence retention",
+        outcome = AuditOutcome.SUCCESS,
+        summary = ("Expired " + prunedObservations + " probe observation(s), " + prunedMdns +
+            " mDNS record(s), " + prunedAlerts + " acknowledged alert(s) beyond the retention window").take(500),
+        details = "cutoff=" + cutoff,
+        evidenceQuality = AuditEvidenceQuality.OBSERVED
+    )
+
     fun hash(event: SecurityAuditEventEntity, previousHash: String?): String {
         val canonical = listOf(event.eventId, event.schemaVersion, event.category, event.severity,
             event.eventTime, event.sourceType, event.sourceRecordId, event.action, event.outcome,

@@ -15,7 +15,7 @@ enum class IncidentStatus { NEW, INVESTIGATING, RESOLVED, FALSE_POSITIVE }
 enum class AnalystResponseOrigin { DETERMINISTIC, ANTARES_LOCAL, FALLBACK }
 enum class AssetChangeCategory { NEW_OBSERVATION, SERVICE_OBSERVED, SERVICE_NOT_OBSERVED, ENDPOINT_NOT_OBSERVED, ENDPOINT_REOBSERVED, BASELINE_CREATED }
 enum class AttestationAnswer { YES, NO, UNKNOWN, NOT_APPLICABLE }
-enum class AuditEventCategory { DISCOVERY_STARTED, DISCOVERY_COMPLETED, DISCOVERY_FAILED, DISCOVERY_CANCELLED, ENDPOINT_NEWLY_OBSERVED, ENDPOINT_NOT_OBSERVED, SERVICE_OBSERVED, SERVICE_NOT_OBSERVED, FINDING_CREATED, FINDING_STATUS_CHANGED, ASSET_CHANGE_ACKNOWLEDGED, INVENTORY_IMPORTED, INCIDENT_STATUS_CHANGED, IDS_EVENT_IMPORTED, ALERT_CREATED, ALERT_ACKNOWLEDGED, DEVICE_TRUST_CHANGED, DEVICE_MARKED_TRUSTED, DEVICE_MARKED_UNRECOGNISED, DEVICE_RENAMED, SCOPE_APPROVED, REPORT_EXPORTED, CONNECTIVITY_LOST, CONNECTIVITY_RESTORED, TRANSPORT_CHANGED, INTERNET_REACHABILITY_LOST, INTERNET_REACHABILITY_RESTORED, MONITORING_CHECK_FAILED, SITE_CREATED, SITE_ARCHIVED }
+enum class AuditEventCategory { DISCOVERY_STARTED, DISCOVERY_COMPLETED, DISCOVERY_FAILED, DISCOVERY_CANCELLED, ENDPOINT_NEWLY_OBSERVED, ENDPOINT_NOT_OBSERVED, SERVICE_OBSERVED, SERVICE_NOT_OBSERVED, FINDING_CREATED, FINDING_STATUS_CHANGED, ASSET_CHANGE_ACKNOWLEDGED, INVENTORY_IMPORTED, INCIDENT_STATUS_CHANGED, IDS_EVENT_IMPORTED, ALERT_CREATED, ALERT_ACKNOWLEDGED, DEVICE_TRUST_CHANGED, DEVICE_MARKED_TRUSTED, DEVICE_MARKED_UNRECOGNISED, DEVICE_RENAMED, SCOPE_APPROVED, REPORT_EXPORTED, CONNECTIVITY_LOST, CONNECTIVITY_RESTORED, TRANSPORT_CHANGED, INTERNET_REACHABILITY_LOST, INTERNET_REACHABILITY_RESTORED, MONITORING_CHECK_FAILED, SITE_CREATED, SITE_ARCHIVED, EVIDENCE_RETENTION_APPLIED }
 enum class AuditSeverity { INFO, LOW, MEDIUM, HIGH, CRITICAL }
 enum class AuditActorType { SYSTEM, OPERATOR_LOCAL, SENSOR, IMPORTED_SOURCE }
 enum class AuditOutcome { SUCCESS, FAILURE, UNKNOWN }
@@ -462,6 +462,25 @@ interface SecurityDao {
         addImportedInventory(rows)
     }
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addMdnsAdvertisements(advertisements: List<MdnsAdvertisementEntity>)
+    @Query("DELETE FROM discovery_observations WHERE sessionId IN (SELECT id FROM discovery_sessions WHERE completedAt IS NOT NULL AND completedAt < :cutoff)")
+    suspend fun pruneDiscoveryObservationsBefore(cutoff: Long): Int
+    @Query("DELETE FROM mdns_advertisements WHERE discoverySessionId IN (SELECT id FROM discovery_sessions WHERE completedAt IS NOT NULL AND completedAt < :cutoff)")
+    suspend fun pruneMdnsAdvertisementsBefore(cutoff: Long): Int
+    @Query("DELETE FROM smart_alerts WHERE acknowledged = 1 AND createdAt < :cutoff")
+    suspend fun pruneAcknowledgedSmartAlertsBefore(cutoff: Long): Int
+    /**
+     * Expires retention-eligible rows and records the prune in the same
+     * transaction; a failed audit insert rolls the deletions back. Sessions,
+     * findings, incidents, and the audit ledger itself are never touched.
+     */
+    @Transaction suspend fun pruneExpiredEvidenceWithAudit(cutoff: Long, audit: (observations: Int, mdns: Int, alerts: Int) -> SecurityAuditEventEntity): Int {
+        val observations = pruneDiscoveryObservationsBefore(cutoff)
+        val mdns = pruneMdnsAdvertisementsBefore(cutoff)
+        val alerts = pruneAcknowledgedSmartAlertsBefore(cutoff)
+        val total = observations + mdns + alerts
+        if (total > 0) requireAuditInserted(audit(observations, mdns, alerts))
+        return total
+    }
     @Query("SELECT * FROM mdns_advertisements WHERE discoverySessionId = :sessionId ORDER BY name") suspend fun mdnsForSession(sessionId: Long): List<MdnsAdvertisementEntity>
     @Query("SELECT * FROM mdns_advertisements ORDER BY observedAt DESC LIMIT :limit") fun mdnsAdvertisements(limit: Int = 100): Flow<List<MdnsAdvertisementEntity>>
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addAuditEvent(event: SecurityAuditEventEntity): Long

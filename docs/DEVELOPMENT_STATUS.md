@@ -20,7 +20,11 @@ The following accepted, uncommitted work is implemented. Test status is stated p
 
 Latest verification (site switching, 2026-11-28): `:app:testDebugUnitTest` **137 passed, 0 failed** (26 suites), `:app:assembleDebug` exit 0, `:app:lintDebug` exit 0. Focused `:app:connectedDebugAndroidTest` on Sony SOG06/Android 14 passed **2/2** for `SiteProfileAuditTest` (audited create/archive, archive no-op repeat, audit-conflict rollback). Full connected-suite rerun and Huawei FIG-LX1/API 28 re-verification remain pending; the earlier dedicated-service focused run still needs a device re-run (device had disconnected).
 
+- Sprint 8 evidence retention (2026-11-28): bounded 30-day retention. Only bulk rows expire — TCP probe observations and mDNS advertisements of completed sessions, plus acknowledged smart alerts. The audit ledger, findings, incidents, session summaries, imported inventory, and site profiles are never pruned. Pruning runs after every completed scan (manual, WorkManager, dedicated) via `AlertPipeline.processCompletedScan`, and each non-empty prune commits atomically with a chained `EVIDENCE_RETENTION_APPLIED` audit event; a failed audit insert rolls the deletions back.
+
 Latest verification (Sprint 7 audit timeline, 2026-11-28): `:app:testDebugUnitTest` **141 passed, 0 failed** (27 suites), `:app:assembleDebug` exit 0, `:app:lintDebug` exit 0. **Full `:app:connectedDebugAndroidTest` on Sony SOG06/Android 14 passed 38/38**, incl. 4 new `AuditTimelineQueryTest` DAO tests. Note: an earlier full-suite attempt failed 9 Compose UI tests because the device display dozed mid-run (environmental, not a regression); keeping the screen awake resolved it. Huawei FIG-LX1/API 28 re-verification remains pending.
+
+Latest verification (Sprint 8 evidence retention, 2026-11-28): `:app:testDebugUnitTest` **143 passed, 0 failed** (28 suites), `:app:assembleDebug` exit 0, `:app:lintDebug` exit 0. Focused `:app:connectedDebugAndroidTest` on Sony SOG06/Android 14 passed **1/1** for `EvidenceRetentionTest` (eligible rows pruned, ineligible rows and session summaries preserved, prune audited atomically, empty second pass appends nothing). Huawei FIG-LX1/API 28 re-verification remains pending.
 
 Latest verification: `:app:testDebugUnitTest` passed after schema v15. Focused `:app:connectedDebugAndroidTest` on Sony SOG06/Android 14 passed **1/1** for `SiteScopedAssetMigrationTest` (v14→v15 asset preservation and same-IP separation by site). The earlier full Sony suite passed 29/29 after schema v13; full-suite rerun and Huawei FIG-LX1/API 28 re-verification remain pending.
 
@@ -113,7 +117,7 @@ All P0 audit-integrity defects from Sprint 1 are **closed and device-verified** 
 
 - 15-minute periodic full-scope TCP scan is the WorkManager floor; on a /24 this is ~1,000 socket attempts per run. Acceptable but not tunable by the user yet.
 - Worker retries capped at 3; no unbounded coroutines (semaphore = 4 hosts, batches of 16).
-- Findings table grows without retention controls; repeated service oscillation can insert near-duplicate findings.
+- Findings table is retained indefinitely by design (assessment record); bulk growth is bounded by the 30-day retention of probe observations, mDNS rows, and acknowledged alerts (Sprint 8, 2026-11-28). Near-duplicate findings from service oscillation remain a known limitation.
 
 ## 10. Security and privacy risks
 
@@ -125,9 +129,9 @@ All P0 audit-integrity defects from Sprint 1 are **closed and device-verified** 
 ## 11. Roadmap (confirmed order)
 
 1. ~~Sprint 0 audit~~ / ~~Sprint 1 audit integrity~~ / ~~Sprint 2 post-scan results~~ / ~~Sprint 3 monitoring (A+B, connectivity, state machine)~~ — done and device-verified.
-2. Sprint 4: notification system (channels, cooldowns, quiet hours, tap-to-evidence, sound) + alerts from background scans — **next**.
-3. Sprint 5–6: mDNS/SSDP providers, network map.
-4. Sprint 7–8: audit search/filter/pagination, CSV/JSONL export, retention.
+2. ~~Sprint 4: notification system (channels, cooldowns, quiet hours, tap-to-evidence, sound) + alerts from background scans~~ — done 2026-11-28 (Phase 1 notification foundation).
+3. Sprint 5–6: mDNS/SSDP providers, network map — mDNS/DNS-SD done (Sprint 5); SSDP and network map remain — **next**.
+4. ~~Sprint 7–8: audit search/filter/pagination, CSV/JSONL export, retention~~ — audit timeline done 2026-11-28 (Sprint 7); bounded evidence retention done 2026-11-28 (Sprint 8); export delivered in the Phase 2/3 work.
 5. Sprint 9: release hardening.
 
 ### Sprint 3B operational notes (verified 2026-11-24)
