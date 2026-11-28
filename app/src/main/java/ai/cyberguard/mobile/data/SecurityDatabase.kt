@@ -15,7 +15,7 @@ enum class IncidentStatus { NEW, INVESTIGATING, RESOLVED, FALSE_POSITIVE }
 enum class AnalystResponseOrigin { DETERMINISTIC, ANTARES_LOCAL, FALLBACK }
 enum class AssetChangeCategory { NEW_OBSERVATION, SERVICE_OBSERVED, SERVICE_NOT_OBSERVED, ENDPOINT_NOT_OBSERVED, ENDPOINT_REOBSERVED, BASELINE_CREATED }
 enum class AttestationAnswer { YES, NO, UNKNOWN, NOT_APPLICABLE }
-enum class AuditEventCategory { DISCOVERY_STARTED, DISCOVERY_COMPLETED, DISCOVERY_FAILED, DISCOVERY_CANCELLED, ENDPOINT_NEWLY_OBSERVED, ENDPOINT_NOT_OBSERVED, SERVICE_OBSERVED, SERVICE_NOT_OBSERVED, FINDING_CREATED, FINDING_STATUS_CHANGED, ASSET_CHANGE_ACKNOWLEDGED, INVENTORY_IMPORTED, INCIDENT_STATUS_CHANGED, IDS_EVENT_IMPORTED, ALERT_CREATED, ALERT_ACKNOWLEDGED, DEVICE_TRUST_CHANGED, DEVICE_MARKED_TRUSTED, DEVICE_MARKED_UNRECOGNISED, DEVICE_RENAMED, SCOPE_APPROVED, REPORT_EXPORTED, CONNECTIVITY_LOST, CONNECTIVITY_RESTORED, TRANSPORT_CHANGED, INTERNET_REACHABILITY_LOST, INTERNET_REACHABILITY_RESTORED, MONITORING_CHECK_FAILED }
+enum class AuditEventCategory { DISCOVERY_STARTED, DISCOVERY_COMPLETED, DISCOVERY_FAILED, DISCOVERY_CANCELLED, ENDPOINT_NEWLY_OBSERVED, ENDPOINT_NOT_OBSERVED, SERVICE_OBSERVED, SERVICE_NOT_OBSERVED, FINDING_CREATED, FINDING_STATUS_CHANGED, ASSET_CHANGE_ACKNOWLEDGED, INVENTORY_IMPORTED, INCIDENT_STATUS_CHANGED, IDS_EVENT_IMPORTED, ALERT_CREATED, ALERT_ACKNOWLEDGED, DEVICE_TRUST_CHANGED, DEVICE_MARKED_TRUSTED, DEVICE_MARKED_UNRECOGNISED, DEVICE_RENAMED, SCOPE_APPROVED, REPORT_EXPORTED, CONNECTIVITY_LOST, CONNECTIVITY_RESTORED, TRANSPORT_CHANGED, INTERNET_REACHABILITY_LOST, INTERNET_REACHABILITY_RESTORED, MONITORING_CHECK_FAILED, SITE_CREATED, SITE_ARCHIVED }
 enum class AuditSeverity { INFO, LOW, MEDIUM, HIGH, CRITICAL }
 enum class AuditActorType { SYSTEM, OPERATOR_LOCAL, SENSOR, IMPORTED_SOURCE }
 enum class AuditOutcome { SUCCESS, FAILURE, UNKNOWN }
@@ -328,6 +328,22 @@ interface SecurityDao {
     suspend fun legacySiteProfile(): SiteProfileEntity?
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun addSiteProfile(site: SiteProfileEntity): Long
+    @Query("SELECT * FROM site_profiles WHERE id = :id LIMIT 1")
+    suspend fun siteProfile(id: Long): SiteProfileEntity?
+    @Query("UPDATE site_profiles SET archivedAt = :archivedAt, updatedAt = :archivedAt WHERE id = :id")
+    suspend fun markSiteProfileArchived(id: Long, archivedAt: Long)
+    @Transaction suspend fun createSiteProfileWithAudit(site: SiteProfileEntity, audit: SecurityAuditEventEntity): Long {
+        val id = addSiteProfile(site)
+        requireAuditInserted(audit.copy(sourceRecordId = id.toString(), evidenceReference = "site_profile:" + id))
+        return id
+    }
+    @Transaction suspend fun archiveSiteProfileWithAudit(id: Long, archivedAt: Long, audit: SecurityAuditEventEntity): AuditedMutationResult {
+        val current = siteProfile(id) ?: return AuditedMutationResult.MISSING
+        if (current.archivedAt != null) return AuditedMutationResult.NO_CHANGE
+        requireAuditInserted(audit.copy(sourceRecordId = id.toString(), evidenceReference = "site_profile:" + id))
+        markSiteProfileArchived(id, archivedAt)
+        return AuditedMutationResult.APPLIED
+    }
 
     @Query("SELECT * FROM assets ORDER BY lastSeen DESC") fun assets(): Flow<List<AssetEntity>>
     @Query("SELECT * FROM assets WHERE siteId = :siteId ORDER BY lastSeen DESC") fun assetsForSite(siteId: Long): Flow<List<AssetEntity>>

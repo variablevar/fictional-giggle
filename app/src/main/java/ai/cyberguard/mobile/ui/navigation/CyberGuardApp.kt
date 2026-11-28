@@ -74,7 +74,7 @@ private val destinations = listOf(
         snackbarHost = { SnackbarHost(snackbar) }
     ) { padding ->
         NavHost(navController = nav, startDestination = "dashboard", modifier = Modifier.padding(padding)) {
-            composable("dashboard") { val monitoring by viewModel.monitoring.collectAsStateWithLifecycle(); val online by viewModel.currentlyObservedIps.collectAsStateWithLifecycle(); LaunchedEffect(Unit) { viewModel.refreshMonitoringStatus() }; DashboardScreen(state, nav, importLogs, monitoring.lastConnectivityEvent, if (monitoring.enabled) monitoring.engineState.name.lowercase().replace('_', ' ') + " (" + monitoring.mode.name.lowercase() + ")" else null, online.size, onShare = { scope.launch { shareReport(viewModel.reportForOperatorSharing()) } }) }
+            composable("dashboard") { val monitoring by viewModel.monitoring.collectAsStateWithLifecycle(); val online by viewModel.currentlyObservedIps.collectAsStateWithLifecycle(); val sites by viewModel.siteProfiles.collectAsStateWithLifecycle(); val activeSiteId by viewModel.activeSiteId.collectAsStateWithLifecycle(); LaunchedEffect(Unit) { viewModel.refreshMonitoringStatus() }; DashboardScreen(state, nav, importLogs, sites.firstOrNull { it.id == activeSiteId }?.displayName, monitoring.lastConnectivityEvent, if (monitoring.enabled) monitoring.engineState.name.lowercase().replace('_', ' ') + " (" + monitoring.mode.name.lowercase() + ")" else null, online.size, onShare = { scope.launch { shareReport(viewModel.reportForOperatorSharing()) } }) }
             composable("devices") { val online by viewModel.currentlyObservedIps.collectAsStateWithLifecycle(); DevicesScreen(state, nav, online) }
             composable("inventory_import") { InventoryImportPreviewScreen(viewModel, nav) }
             composable("imported_inventory") { ImportedInventoryScreen(viewModel, nav) }
@@ -101,9 +101,10 @@ private val destinations = listOf(
     }
 }
 
-@Composable private fun DashboardScreen(state: ai.cyberguard.mobile.ui.viewmodel.SecurityUiState, nav: NavHostController, importLogs: () -> Unit, connectivity: String?, engine: String?, onlineCount: Int, onShare: () -> Unit) {
+@Composable private fun DashboardScreen(state: ai.cyberguard.mobile.ui.viewmodel.SecurityUiState, nav: NavHostController, importLogs: () -> Unit, siteName: String?, connectivity: String?, engine: String?, onlineCount: Int, onShare: () -> Unit) {
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.md)) {
         item { Text(state.businessName, color = SecondaryText, style = MaterialTheme.typography.titleSmall) }
+        siteName?.let { item { Text("Client site: " + it, color = SecondaryText, style = MaterialTheme.typography.bodySmall) } }
         item { MonitoringStatusCard(state.scanning, state.lastScan, connectivity, engine) }
         item { SectionHeader("Security overview") }
         item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
@@ -859,6 +860,9 @@ private val destinations = listOf(
     onFeedback: () -> Unit
 ) {
     val monitoring by viewModel.monitoring.collectAsStateWithLifecycle()
+    val siteProfiles by viewModel.siteProfiles.collectAsStateWithLifecycle()
+    val activeSiteId by viewModel.activeSiteId.collectAsStateWithLifecycle()
+    var newSiteName by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(Unit) { viewModel.refreshMonitoringStatus() }
     var name by rememberSaveable(state.businessName) { mutableStateOf(state.businessName) }
     var operatorRole by rememberSaveable(state.operatorRole) { mutableStateOf(state.operatorRole) }
@@ -881,6 +885,24 @@ private val destinations = listOf(
                     FilterChip(selected = operatorRole == role, onClick = { operatorRole = role; viewModel.saveOperatorRole(role) }, label = { Text(if (role.startsWith("IT consultant")) "Consultant / MSP" else "Owner + IT") })
                 }
             }
+        } } }
+        item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
+            Text("Client sites", style = MaterialTheme.typography.titleSmall)
+            Text("Each site keeps its own assets, checks, findings, alerts, and exports. Archiving hides a site from new work; its records are never deleted. Switching sites stops background monitoring until you re-enable it for the new site.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            siteProfiles.forEach { site ->
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    RadioButton(selected = site.id == activeSiteId, onClick = { viewModel.switchSite(site.id) }, modifier = Modifier.testTag("site_select_" + site.id))
+                    Column(Modifier.weight(1f)) {
+                        Text(site.displayName, style = MaterialTheme.typography.bodyMedium)
+                        if (site.isLegacy) Text("Preserved original records", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (ai.cyberguard.mobile.security.SiteProfilePolicy.canArchive(site.id, activeSiteId)) {
+                        TextButton(onClick = { viewModel.archiveSite(site.id) }, modifier = Modifier.testTag("archive_site_" + site.id)) { Text("Archive") }
+                    }
+                }
+            }
+            OutlinedTextField(value = newSiteName, onValueChange = { newSiteName = it }, label = { Text("New client site name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            Button(onClick = { viewModel.createSite(newSiteName); newSiteName = "" }, modifier = Modifier.testTag("create_site_button")) { Text("Create and switch to site") }
         } } }
         item { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Client or site name") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
         item { Button(onClick = { viewModel.saveBusinessName(name) }) { Text("Save client/site") } }
