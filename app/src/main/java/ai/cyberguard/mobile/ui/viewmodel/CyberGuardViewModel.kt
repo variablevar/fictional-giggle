@@ -95,6 +95,7 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
     private val mutablePosture = MutableStateFlow<PostureAssessment?>(null)
     val posture: StateFlow<PostureAssessment?> = mutablePosture.asStateFlow()
     private val monitoringStatusStore = MonitoringStatusStore(application)
+    private val monitoringSiteBinding = ai.cyberguard.mobile.monitoring.MonitoringSiteBinding(application)
     private val mutableMonitoring = MutableStateFlow(monitoringStatusStore.snapshot())
     val monitoring: StateFlow<MonitoringStatus> = mutableMonitoring.asStateFlow()
     private val networkContextProvider = ai.cyberguard.mobile.monitoring.LocalNetworkContextProvider(application)
@@ -153,11 +154,13 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setScheduledMonitoringEnabled(enabled: Boolean) {
         if (enabled) {
+            monitoringSiteBinding.bind(activeSiteId)
             monitoringStatusStore.setMode(MonitoringMode.SCHEDULED)
             monitoringStatusStore.setEngineState(MonitoringStatusReducer.enabled())
             getApplication<Application>().stopService(DedicatedMonitoringService.stopIntent(getApplication()))
             MonitoringWorker.schedule(getApplication())
         } else {
+            monitoringSiteBinding.clear()
             monitoringStatusStore.setMode(MonitoringMode.NONE)
             monitoringStatusStore.setEngineState(MonitoringStatusReducer.disabled())
             MonitoringWorker.cancel(getApplication())
@@ -167,12 +170,14 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setDedicatedMonitoringEnabled(enabled: Boolean) {
         if (enabled) {
+            monitoringSiteBinding.bind(activeSiteId)
             MonitoringWorker.cancel(getApplication())
             ContextCompat.startForegroundService(
                 getApplication(),
                 DedicatedMonitoringService.startIntent(getApplication(), dedicatedInterval())
             )
         } else {
+            monitoringSiteBinding.clear()
             getApplication<Application>().startService(DedicatedMonitoringService.stopIntent(getApplication()))
         }
         refreshMonitoringStatus()

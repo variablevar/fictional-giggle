@@ -168,7 +168,7 @@ class DedicatedMonitoringService : Service() {
         internal var scanRunner: suspend (Context) -> Long? = { context ->
             val scope = context.getSharedPreferences("cg_local_events", Context.MODE_PRIVATE).getString("approved_scope", null)
             if (scope != null && NetworkScopeValidator.isApprovedScope(scope)) {
-                NetworkDiscovery(SecurityDatabase.get(context).securityDao()).scan(scope).sessionId
+                NetworkDiscovery(SecurityDatabase.get(context).securityDao(), siteId = MonitoringSiteBinding(context).boundSiteId()).scan(scope).sessionId
             } else {
                 null
             }

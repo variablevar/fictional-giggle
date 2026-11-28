@@ -44,7 +44,7 @@ class MonitoringWorker(context: Context, params: WorkerParameters) : CoroutineWo
         }
         statusStore.recordAttempt(System.currentTimeMillis())
         return try {
-            val result = NetworkDiscovery(SecurityDatabase.get(applicationContext).securityDao()).scan(scope)
+            val result = NetworkDiscovery(SecurityDatabase.get(applicationContext).securityDao(), siteId = MonitoringSiteBinding(applicationContext).boundSiteId()).scan(scope)
             AlertPipeline.processCompletedScan(applicationContext, SecurityDatabase.get(applicationContext).securityDao(), result.sessionId)
             val now = System.currentTimeMillis()
             statusStore.recordSuccess(now)
