@@ -58,11 +58,13 @@ class PlainEnglishPresenterTest {
         assertEquals("We checked 254 addresses on your network.", PlainEnglishPresenter.coverageNote(results(4)))
     }
 
-    @Test fun consentTextNamesNetworkAndKeepsAuthorisationExplicit() {
-        val text = PlainEnglishPresenter.consentText("TheCrownInn")
+    @Test fun consentTextNamesNetworkScopeAndKeepsAuthorisationExplicit() {
+        val text = PlainEnglishPresenter.consentText("TheCrownInn", "192.168.50.0/24", "Crown Inn - Main Site")
+        assertTrue(text.contains("'Crown Inn - Main Site'"))
         assertTrue(text.contains("'TheCrownInn'"))
+        assertTrue(text.contains("192.168.50.0/24"))
         assertTrue(text.contains("own or manage"))
-        assertTrue(PlainEnglishPresenter.consentText(null).contains("this network"))
+        assertTrue(PlainEnglishPresenter.consentText(null, "10.0.0.0/24").contains("this network"))
     }
 
     @Test fun scanCompletionLineIsPlainAndAccurate() {

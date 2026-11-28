@@ -43,9 +43,10 @@ object PlainEnglishPresenter {
     }
 
     /** Plain-English consent for an authorised check. Authorisation stays explicit. */
-    fun consentText(networkName: String?): String =
-        "CyberGuard will check which devices on " + (networkName?.let { "'$it'" } ?: "this network") +
-            " answer common, harmless service checks. Only continue on a network you own or manage. " +
+    fun consentText(networkName: String?, scope: String, clientSiteName: String? = null): String =
+        (clientSiteName?.trim()?.takeIf { it.isNotEmpty() }?.let { "For '$it', " } ?: "") +
+            "CyberGuard will check only $scope on " + (networkName?.let { "'$it'" } ?: "this network") +
+            " for common, harmless service responses. Only continue on a network you own or manage. " +
             "No content is read and nothing leaves this phone."
 
     fun scanCompletionLine(checked: Int, answered: Int, newDevices: Int, needNaming: Int): String {

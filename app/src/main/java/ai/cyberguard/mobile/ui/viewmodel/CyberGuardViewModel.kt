@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ai.cyberguard.mobile.data.*
+import ai.cyberguard.mobile.monitoring.AlertPipeline
 import ai.cyberguard.mobile.monitoring.MonitoringWorker
 import ai.cyberguard.mobile.monitoring.MonitoringStatusStore
 import ai.cyberguard.mobile.monitoring.MonitoringStatus
@@ -13,7 +14,6 @@ import ai.cyberguard.mobile.monitoring.MonitoringStatusReducer
 import ai.cyberguard.mobile.monitoring.MonitoringMode
 import ai.cyberguard.mobile.monitoring.DedicatedMonitoringService
 import ai.cyberguard.mobile.monitoring.ConnectivityEventRecorder
-import ai.cyberguard.mobile.monitoring.FindingNotifier
 import androidx.core.content.ContextCompat
 import ai.cyberguard.mobile.security.EventParser
 import ai.cyberguard.mobile.security.IncidentCorrelator
@@ -27,7 +27,6 @@ import ai.cyberguard.mobile.security.PostureInput
 import ai.cyberguard.mobile.security.SecurityPostureEvaluator
 import ai.cyberguard.mobile.security.DiscoveryResults
 import ai.cyberguard.mobile.security.DiscoveryResultsAssembler
-import ai.cyberguard.mobile.security.SmartAlertRuleEngine
 import ai.cyberguard.mobile.security.AuditEventFactory
 import ai.cyberguard.mobile.security.analyst.BoundedResponseValidator
 import ai.cyberguard.mobile.security.analyst.DeterministicAnalyst
@@ -56,7 +55,10 @@ data class SecurityUiState(
     val events: List<SecurityEventEntity> = emptyList(),
     val incidents: List<IncidentEntity> = emptyList(),
     val sessions: List<DiscoverySessionEntity> = emptyList(),
+    val assessments: List<AssessmentSessionEntity> = emptyList(),
     val businessName: String = "Local business",
+    val operatorRole: String = "IT consultant / MSP",
+    val hasAcknowledgedCapabilities: Boolean = false,
     val approvedScope: String = "",
     val scanning: Boolean = false,
     val lastScan: String? = null,
@@ -65,9 +67,13 @@ data class SecurityUiState(
 
 class CyberGuardViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = SecurityDatabase.get(application).securityDao()
+    /** No profile selector is exposed until every evidence path is site-scoped. */
+    private val activeSiteId = SiteProfileIds.LEGACY
     private val prefs = application.getSharedPreferences("cg_local_events", Context.MODE_PRIVATE)
     private val mutable = MutableStateFlow(SecurityUiState(
         businessName = prefs.getString("business_name", "Local business") ?: "Local business",
+        operatorRole = prefs.getString("operator_role", "IT consultant / MSP") ?: "IT consultant / MSP",
+        hasAcknowledgedCapabilities = prefs.getBoolean("capability_limits_acknowledged", false),
         approvedScope = prefs.getString("approved_scope", "") ?: ""
     ))
     private val analystRepository = RoomAnalystRepository(dao)
@@ -76,11 +82,13 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
     private val activeAnalystSession = MutableStateFlow<Long?>(null)
     private val activeAnalystIncident = MutableStateFlow<Long?>(null)
     val analystSessions: StateFlow<List<AnalystSessionEntity>> = dao.analystSessions().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val assetChanges: StateFlow<List<AssetChangeEntity>> = dao.assetChanges()
+    val assetChanges: StateFlow<List<AssetChangeEntity>> = dao.assetChangesForSite(activeSiteId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val smartAlerts: StateFlow<List<SmartAlertEntity>> = dao.smartAlerts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val auditEvents: StateFlow<List<SecurityAuditEventEntity>> = dao.auditEvents()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val importedInventory: StateFlow<List<ImportedInventoryEntity>> = dao.importedInventoryForSite(activeSiteId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val mutableScannerComparison = MutableStateFlow<ScannerComparison?>(null)
     val scannerComparison: StateFlow<ScannerComparison?> = mutableScannerComparison.asStateFlow()
@@ -96,7 +104,7 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
     private val mutableCompletedDiscoverySession = MutableStateFlow<Long?>(null)
     val completedDiscoverySession: StateFlow<Long?> = mutableCompletedDiscoverySession.asStateFlow()
     /** IPs with a positive TCP response in the latest completed, fully recorded check. Not "all known devices". */
-    val currentlyObservedIps: StateFlow<Set<String>> = dao.sessions()
+    val currentlyObservedIps: StateFlow<Set<String>> = dao.sessionsForSite(activeSiteId)
         .map { sessions -> sessions.firstOrNull { it.status == DiscoveryStatus.COMPLETED && it.observationsComplete } }
         .distinctUntilChanged()
         .flatMapLatest { session ->
@@ -114,12 +122,13 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
         if (id == null) flowOf(emptyList()) else dao.analystMessages(id)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val uiState: StateFlow<SecurityUiState> = combine(dao.assets(), dao.findings(), dao.events(), dao.incidents(), mutable) { assets, findings, events, incidents, current ->
+    val uiState: StateFlow<SecurityUiState> = combine(dao.assetsForSite(activeSiteId), dao.findingsForSite(activeSiteId), dao.events(), dao.incidents(), mutable) { assets, findings, events, incidents, current ->
         current.copy(assets = assets, findings = findings, events = events, incidents = incidents)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), mutable.value)
 
     init {
-        viewModelScope.launch { dao.sessions().collect { sessions -> mutable.update { it.copy(sessions = sessions) } } }
+        viewModelScope.launch { dao.sessionsForSite(activeSiteId).collect { sessions -> mutable.update { it.copy(sessions = sessions) } } }
+        viewModelScope.launch { dao.assessmentSessionsForSite(activeSiteId).collect { assessments -> mutable.update { it.copy(assessments = assessments) } } }
     }
 
     fun refreshMonitoringStatus() {
@@ -196,22 +205,57 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
         refreshMonitoringStatus()
     }
 
+    fun saveImportedInventory(preview: ai.cyberguard.mobile.security.InventoryImportPreview) = viewModelScope.launch(Dispatchers.IO) {
+        if (preview.accepted.isEmpty()) { mutable.update { it.copy(error = "No valid provider inventory rows to save.") }; return@launch }
+        val batchId = java.util.UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        val rows = preview.accepted.map { row ->
+            ImportedInventoryEntity(batchId = batchId, provider = row.sourceProvider, sourceRow = row.rowNumber, ipAddress = row.ipAddress, declaredName = row.declaredName, declaredMac = row.declaredMac, declaredStatus = row.declaredStatus, importedAt = now)
+        }
+        dao.addImportedInventoryWithAudit(rows, AuditEventFactory.inventoryImported(batchId, preview.provider, rows.size, now))
+        mutable.update { it.copy(lastScan = "Saved " + rows.size + " provider-declared inventory row(s) as separate imported evidence.", error = null) }
+    }
+
     fun saveBusinessName(name: String) {
         prefs.edit().putString("business_name", name.trim().ifBlank { "Local business" }).apply()
         mutable.update { it.copy(businessName = prefs.getString("business_name", "Local business") ?: "Local business") }
     }
 
+    fun saveOperatorRole(role: String) {
+        prefs.edit().putString("operator_role", role).apply()
+        mutable.update { it.copy(operatorRole = role) }
+    }
+
+    fun acknowledgeCapabilityLimits() {
+        prefs.edit().putBoolean("capability_limits_acknowledged", true).apply()
+        mutable.update { it.copy(hasAcknowledgedCapabilities = true) }
+    }
+
     fun startDiscovery(scope: String) {
+        if (ai.cyberguard.mobile.security.CapabilityLimitsAcknowledgement.isRequired(mutable.value.hasAcknowledgedCapabilities)) {
+            mutable.update { it.copy(error = "Acknowledge CyberGuard's limits before starting a network check.") }
+            return
+        }
         if (!NetworkScopeValidator.isApprovedScope(scope)) {
             mutable.update { it.copy(error = "Enter an authorised private IPv4 subnet from /16 to /30.") }; return
         }
-        prefs.edit().putString("approved_scope", scope).apply()
+        val businessName = mutable.value.businessName
+        var assessmentId: Long? = null
         mutable.update { it.copy(approvedScope = scope, scanning = true, error = null) }
         viewModelScope.launch {
             try {
-                val result = withContext(Dispatchers.IO) { NetworkDiscovery(dao).scan(scope) }
-                val sessionChanges = dao.assetChangesForSession(result.sessionId)
-                dao.addSmartAlerts(SmartAlertRuleEngine.evaluateChanges(sessionChanges))
+                val result = withContext(Dispatchers.IO) {
+                    val approvedAt = System.currentTimeMillis()
+                    assessmentId = dao.createAssessmentSessionWithAudit(
+                        AssessmentSessionEntity(businessName = businessName, scope = scope, approvedAt = approvedAt),
+                        AuditEventFactory.scopeApproved(scope, now = approvedAt)
+                    )
+                    prefs.edit().putString("approved_scope", scope).apply()
+                    val discovery = NetworkDiscovery(dao, siteId = activeSiteId).scan(scope)
+                    dao.completeAssessmentSession(assessmentId, discovery.sessionId, System.currentTimeMillis(), "DISCOVERY_COMPLETED")
+                    discovery
+                }
+                AlertPipeline.processCompletedScan(getApplication(), dao, result.sessionId)
                 // Time-bounded mDNS enrichment: self-reported advertisements only; failures never fail the scan.
                 val advertisements = runCatching { mdnsDiscovery.discover() }.getOrDefault(emptyList())
                 mutableMdns.value = advertisements
@@ -229,23 +273,15 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
                         dao.saveAsset(asset.copy(hostname = ai.cyberguard.mobile.monitoring.MdnsResultProcessor.advertisedNameToHostname(ad.name)))
                     }
                 }
-                val notableChanges = sessionChanges.count {
-                    it.category == AssetChangeCategory.NEW_OBSERVATION ||
-                        it.category == AssetChangeCategory.SERVICE_OBSERVED
-                }
-                if (notableChanges > 0) {
-                    FindingNotifier.notify(
-                        getApplication(),
-                        "New endpoint observed on approved subnet",
-                        notableChanges.toString() + " newly observed endpoint or approved service response(s) need review."
-                    )
-                } else if (result.newAssets > 0) {
-                    FindingNotifier.notify(getApplication(), "New network devices observed", result.newAssets.toString() + " device(s) need ownership review.")
-                }
                 val needNaming = dao.assetList().count { !it.trusted }
                 mutable.update { it.copy(scanning = false, lastScan = ai.cyberguard.mobile.security.PlainEnglishPresenter.scanCompletionLine(result.checked, result.reachable, result.newAssets, needNaming)) }
                 mutableCompletedDiscoverySession.value = result.sessionId
             } catch (e: Exception) {
+                assessmentId?.let { id ->
+                    withContext(Dispatchers.IO) {
+                        dao.completeAssessmentSession(id, null, System.currentTimeMillis(), "DISCOVERY_FAILED")
+                    }
+                }
                 mutable.update { it.copy(scanning = false, error = "Discovery failed: ${e.message}") }
             }
         }
@@ -349,13 +385,18 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
         activeAnalystIncident.value = null
     }
 
-    fun setTrusted(asset: AssetEntity, trusted: Boolean) = viewModelScope.launch(Dispatchers.IO) {
+    fun setTrusted(asset: AssetEntity, trusted: Boolean, rationale: String) = viewModelScope.launch(Dispatchers.IO) {
+        val cleanRationale = rationale.trim().take(500)
+        if (cleanRationale.isEmpty()) {
+            mutable.update { it.copy(error = "Explain the ownership/trust decision before saving it.") }
+            return@launch
+        }
         val audit = AuditEventFactory.operator(
             category = AuditEventCategory.DEVICE_TRUST_CHANGED,
             action = if (trusted) "Marked endpoint trusted" else "Marked endpoint unrecognised",
             target = "asset:" + asset.id,
             previous = asset.trusted.toString(),
-            current = trusted.toString()
+            current = trusted.toString() + "; rationale=" + cleanRationale
         ).copy(assetId = asset.id, evidenceReference = "asset:" + asset.id)
         dao.labelAssetWithAudit(asset.id, trusted, asset.userName, audit)
     }
@@ -374,8 +415,18 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
         dao.labelAssetWithAudit(asset.id, true, clean, audit)
     }
 
-    fun acknowledgeAssetChange(changeId: Long) = viewModelScope.launch(Dispatchers.IO) {
-        dao.acknowledgeAssetChange(changeId)
+    fun setFindingResolved(finding: FindingEntity, resolved: Boolean, rationale: String) = viewModelScope.launch(Dispatchers.IO) {
+        val note = rationale.trim().take(500)
+        if (note.isEmpty()) { mutable.update { it.copy(error = "Explain the finding decision before saving it.") }; return@launch }
+        val audit = AuditEventFactory.operator(AuditEventCategory.FINDING_STATUS_CHANGED, if (resolved) "Resolved finding" else "Reopened finding", "finding:" + finding.id, previous = finding.resolved.toString(), current = resolved.toString() + "; rationale=" + note)
+        dao.updateFindingResolvedWithAudit(finding.id, resolved, audit)
+    }
+
+    fun acknowledgeAssetChange(changeId: Long, rationale: String) = viewModelScope.launch(Dispatchers.IO) {
+        val note = rationale.trim().take(500)
+        if (note.isEmpty()) { mutable.update { it.copy(error = "Explain the change acknowledgement before saving it.") }; return@launch }
+        val audit = AuditEventFactory.operator(AuditEventCategory.ASSET_CHANGE_ACKNOWLEDGED, "Acknowledged asset change", "asset_change:" + changeId, current = "rationale=" + note)
+        dao.acknowledgeAssetChangeWithAudit(changeId, audit)
     }
 
     fun acknowledgeSmartAlert(alertId: Long) = viewModelScope.launch(Dispatchers.IO) {
@@ -391,8 +442,8 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
         val assessment = SecurityPostureEvaluator.evaluate(
             PostureInput(
                 now = System.currentTimeMillis(), approvedScope = prefs.getString("approved_scope", "") ?: "",
-                assets = dao.assetList(), sessions = dao.sessionList(), changes = dao.assetChangeList(),
-                findings = dao.findingList(), incidents = dao.incidentList(), telemetry = dao.telemetrySourceNow(),
+                assets = dao.assetListForSite(activeSiteId), sessions = dao.sessionListForSite(activeSiteId), changes = dao.assetChangeListForSite(activeSiteId),
+                findings = dao.findingListForSite(activeSiteId), incidents = emptyList(), telemetry = dao.telemetrySourceNow(),
                 attestations = dao.attestations()
             )
         )
@@ -419,7 +470,7 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
         }
 
     fun compareRoboShadowCurrentIps(ipList: String) = viewModelScope.launch(Dispatchers.IO) {
-        val latest = dao.sessionList().firstOrNull {
+        val latest = dao.sessionListForSite(activeSiteId).firstOrNull {
             it.status == DiscoveryStatus.COMPLETED && it.observationsComplete
         }
         mutableScannerComparison.value = if (latest == null) {
@@ -486,11 +537,42 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
                     }
                 } ?: error("Could not open selected file")
             }
+            withContext(Dispatchers.IO) {
+                AlertPipeline.processImportedFindings(getApplication(), dao, dao.findingList())
+            }
             mutable.update { it.copy(lastScan = "Imported $imported IDS alert(s); $rejected malformed or unsupported lines.", error = null) }
         } catch (e: Exception) { mutable.update { it.copy(error = "Import failed: ${e.message}") } }
     }
 
-    suspend fun report(): String = withContext(Dispatchers.IO) {
-        ReportBuilder.build(uiState.value.businessName, dao.assetList(), dao.findingList(), dao.incidentList(), mutablePosture.value)
+    suspend fun csvExportForOperatorSharing(): String = withContext(Dispatchers.IO) {
+        val assessment = dao.assessmentSessionListForSite(activeSiteId, 1).firstOrNull()
+        val export = ai.cyberguard.mobile.security.StructuredExportBuilder.csv(assessment, dao.assetListForSite(activeSiteId), dao.findingListForSite(activeSiteId), dao.importedInventoryListForSite(activeSiteId))
+        dao.requireAuditInserted(AuditEventFactory.structuredExportPreparedForSharing(assessment, format = "CSV"))
+        export
+    }
+
+    suspend fun structuredExportForOperatorSharing(): String = withContext(Dispatchers.IO) {
+        val assessment = dao.assessmentSessionListForSite(activeSiteId, 1).firstOrNull()
+        val export = ai.cyberguard.mobile.security.StructuredExportBuilder.jsonl(assessment, dao.assetListForSite(activeSiteId), dao.findingListForSite(activeSiteId), dao.importedInventoryListForSite(activeSiteId))
+        dao.requireAuditInserted(AuditEventFactory.structuredExportPreparedForSharing(assessment))
+        export
+    }
+
+    suspend fun reportForOperatorSharing(): String = withContext(Dispatchers.IO) {
+        val assessment = dao.assessmentSessionListForSite(activeSiteId, 1).firstOrNull()
+        val discovery = assessment?.discoverySessionId?.let { sessionId -> dao.session(sessionId) }
+        val report = ReportBuilder.build(
+            businessName = uiState.value.businessName,
+            assets = dao.assetListForSite(activeSiteId),
+            findings = dao.findingListForSite(activeSiteId),
+            incidents = emptyList(),
+            posture = mutablePosture.value,
+            assessment = assessment,
+            operatorRole = uiState.value.operatorRole,
+            discovery = discovery,
+            importedInventory = dao.importedInventoryListForSite(activeSiteId)
+        )
+        dao.requireAuditInserted(AuditEventFactory.reportPreparedForSharing(assessment))
+        report
     }
 }

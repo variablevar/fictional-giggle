@@ -1,6 +1,19 @@
 # CyberGuard AI — Development Status
 
-Last verified: 2026-11-27, against source and executed test runs (device: Huawei FIG-LX1, Android 9/API 28).
+Last verified: 2026-11-28, against source and executed local test/build runs. Latest connected-device verification was Sony SOG06 (Android 14); Huawei FIG-LX1/API 28 re-run remains pending.
+
+## Current product-plan session delta (2026-11-28)
+
+The following accepted, uncommitted work is implemented. Test status is stated precisely; do not infer device verification where none exists.
+
+- Phase 1 notification foundation: smart rules are evaluated after manual, WorkManager, and dedicated-service scans; severity channels, cooldown, quiet hours, sound/vibration selection, reduced lock-screen content, and notification-to-evidence navigation are implemented.
+- Phase 0 safety baseline: first-scan capability acknowledgement, `SCOPE_APPROVED` chained audit insertion before discovery, schema v12 assessment sessions, and a real 11→12 `MigrationTestHelper` test are implemented. Assessments link scope approval and discovery outcome.
+- Phase 2/3 operator workflow: reports carry scope and limitations; deliberate human-readable, CSV, and JSONL sharing records audit evidence; trust, finding lifecycle, and asset-change acknowledgements require operator rationale and atomic audit insertion.
+- Phase 4 import foundation: `docs/PROVIDER_INVENTORY_IMPORT_CONTRACT.md` defines the provider-neutral, read-only CSV contract. Preview validates IPv4 rows before persistence. Schema v13 retains imported rows, source batch, row number, provider, source method, and reported-evidence quality separately from handset observations. Reports and CSV/JSONL exports retain this distinction. A compiled 12→13 `MigrationTestHelper` test verifies existing assets survive and imported rows can persist after upgrade.
+- Consultant validation: `docs/CONSULTANT_FIELD_TRIAL_PROTOCOL.md`, `docs/CONSULTANT_FIELD_TRIAL_RECORD_TEMPLATE.md`, and `docs/CONSULTANT_FIELD_TRIAL_INTERVIEW_GUIDE.md` define authorised trial handling, anonymous metric capture, recruitment/interview prompts, and explicit exclusion of customer network data from trial notes.
+- Multi-site isolation foundation: schema v15 gives core assessment evidence a site key and changes asset identity to `(siteId, ipAddress)`. Discovery, the main inventory streams, posture input, comparison, reports, and CSV/JSONL exports now use the active legacy site’s core evidence. Unscoped incidents are deliberately excluded from those site outputs. Events, incidents, alerts, and monitoring still need full site scoping; site switching is not exposed yet.
+
+Latest verification: `:app:testDebugUnitTest` passed after schema v15. Focused `:app:connectedDebugAndroidTest` on Sony SOG06/Android 14 passed **1/1** for `SiteScopedAssetMigrationTest` (v14→v15 asset preservation and same-IP separation by site). The earlier full Sony suite passed 29/29 after schema v13; full-suite rerun and Huawei FIG-LX1/API 28 re-verification remain pending.
 
 ## 1. Repository and Git status
 
@@ -9,7 +22,7 @@ Last verified: 2026-11-27, against source and executed test runs (device: Huawei
 
 ## 2. Build toolchain
 
-- Gradle 9.6.0 (wrapper), AGP **8.9.2**, Kotlin 2.1.20, Compose BOM 2025.01.00, Room 2.8.5 (kapt), WorkManager 2.9.1, Java 17 target. **No NDK/CMake/native build** — removed with the LLM feature.
+- Gradle 9.9.2 (wrapper, owner-approved), AGP **8.9.2**, Kotlin 2.1.20, Compose BOM 2025.01.00, Room 2.8.5 (kapt), WorkManager 2.9.1, Java 17 target. **No NDK/CMake/native build** — removed with the LLM feature.
 - JDK is supplied by the Android Studio JBR; the IDE added `foojay-resolver-convention` to `settings.gradle.kts` and configured Daemon JVM criteria.
 - **Incident (2026-11-20):** the IDE's AGP Upgrade Assistant silently bumped AGP to 8.13.2, which is incompatible with Gradle 9.6.0 (`InternalProblems` API removed) and broke all builds. Reverted to the proven 8.9.2. An AGP upgrade requires a deliberate Gradle downgrade to 9.5 or an AGP 9 migration; it has not been done.
 
@@ -21,8 +34,8 @@ Last verified: 2026-11-27, against source and executed test runs (device: Huawei
 
 ## 4. Room database and migration state
 
-- **Schema version 11**, 16 entities, sequential non-destructive migrations 1→11, no destructive fallback. v11 adds `mdns_advertisements` (self-reported advertisement evidence, deliberately separate from TCP observations).
-- `room.schemaLocation` is configured; schemas **10 and 11** are exported under `app/schemas/`. v1–v9 predate export and are unrecoverable from this repo, so full 1→11 `MigrationTestHelper` coverage is not possible; 10→11 has a real `MigrationTestHelper` device test (`MdnsAdvertisementPersistenceTest`), and migration 4→5 has a JVM-level SQL test.
+- **Schema version 15**, sequential non-destructive migrations 1→15, no destructive fallback. v11 adds `mdns_advertisements`; v12 adds assessment sessions; v13 adds `imported_inventory`; v14 adds a preserved `site_profiles` legacy-record anchor; v15 adds site IDs to core assessment evidence and changes asset identity to `(siteId, ipAddress)` without exposing multi-site switching.
+- `room.schemaLocation` is configured; schemas **10–15** are exported under `app/schemas/`. v1–v9 predate export and are unrecoverable from this repo, so full 1→15 `MigrationTestHelper` coverage is not possible; 10→11, 11→12, 12→13, 13→14, and 14→15 have real migration tests. The focused 14→15 test passed on Sony SOG06/Android 14; Huawei re-verification remains pending.
 - Audit ledger: `security_audit_events` with unique `eventId` + `idempotencyKey`; `@Transaction` wrappers with a `requireAuditInserted` guard ensure state transitions (device trust, smart-alert ack, incident status, accepted IDS events) cannot commit without their audit record — a conflict throws and rolls back. Hash-chain fields (`previousHash`/`eventHash`) are populated transactionally by `addChainedAuditEvent`; discovery lifecycle events (started/completed/failed/cancelled) are chained. `SCOPE_APPROVED` is declared but still never emitted.
 
 ## 5. Test baseline (executed 2026-11-24 after LLM removal; counts legitimately lower because inference tests were deleted)
@@ -41,7 +54,7 @@ Last verified: 2026-11-27, against source and executed test runs (device: Huawei
 |---|---|---|
 | Authorised bounded TCP discovery (RFC1918 /16–/30, ports 22/80/443/445, 4-way concurrency, batch persistence, cancel/fail audit) | VERIFIED_WORKING | `security/NetworkDiscovery.kt`, `DiscoveryExecutionPolicy.kt`; device test `completedDiscoveryAuditsStartedAndCompletedInChainOrder` |
 | 254-host enumeration cap | VERIFIED LIMITATION | `SecurityAnalysis.kt:21` — larger approved scopes are silently truncated; coverage stats record only what was checked |
-| Scope approval audit event | NOT_IMPLEMENTED | `AuditEventCategory.SCOPE_APPROVED` never emitted |
+| Scope approval audit event | IMPLEMENTED (local build/unit verification) | Chained `SCOPE_APPROVED` insertion precedes discovery; device re-verification pending |
 | Asset inventory + audited trust labelling | VERIFIED_WORKING | `SecurityDatabase.kt:256`, device tests. Dashboard "Online in latest check" counts only endpoints with a positive response in the latest completed session; full history retained in DB and inventory (2026-11-26 fix) |
 | Asset change detection (strict comparability, baseline) | VERIFIED_WORKING | `AssetChangeDetector.kt`, 13 JVM tests |
 | Findings (new/service-change/missing, honest wording) | VERIFIED_WORKING | `NetworkDiscovery.kt` |
@@ -62,9 +75,9 @@ Last verified: 2026-11-27, against source and executed test runs (device: Huawei
 | ARP-table MAC enrichment + OUI vendor (kernel ARP = genuine-communication evidence only; invalid IPs/multicast excluded; randomised/locally administered MACs never vendor-labelled; stored MAC never overwritten by IP reuse) | VERIFIED_WORKING (Sony SOG06, Android 14, 2026-11-27; FIG-LX1 re-run pending) | `security/NetworkContextEnrichment.kt` (7 JVM tests), wired into `NetworkDiscovery.scan` |
 | Local network context (SSID/gateway/DNS/own IP + suggested scope chip on the Scan screen) | VERIFIED_WORKING (Sony SOG06, Android 14, 2026-11-27; FIG-LX1 re-run pending) | `monitoring/LocalNetworkContextProvider.kt` |
 | mDNS advertisements kept OUT of TCP observation tables | DESIGN | prevents false service-change churn in comparability |
-| Router inventory adapters | INTERFACE_ONLY | same |
+| Router/AP inventory CSV import | IMPLEMENTED (local build/unit verification) | Preview/validation, schema v13 persistence, batch and row provenance, separate observation source; no credentials or direct provider API |
 | `SuricataHttpsConnector` | INTERFACE_ONLY (dead code) | no call site; no pairing UI |
-| CSV/JSONL export | INTERFACE_ONLY | `DiscoveryCoverageReport.exportCsv` has no UI call site; no audit export |
+| CSV/JSONL export | IMPLEMENTED (local build/unit verification) | Deliberate Android share flow, export-preparation audit, and separate imported-inventory provenance |
 | Guided device naming ("Name your devices" — plain-English cards with vendor/service hints, audited name+trust via `labelAssetWithAudit`, entries from results screen and inventory) | VERIFIED_WORKING (build/unit; device run pending — phone disconnected) | `GuidedNamingContent` + `CyberGuardViewModel.nameAsset` (DEVICE_RENAMED audit), 4 Compose tests written |
 | Plain-English operator UX (one-tap "Check my business network" with auto-suggested range, plain consent with named network, plain results summary, coverage note in business language, technical detail behind Advanced) | VERIFIED_WORKING (Sony SOG06, 2026-11-27) | `security/PlainEnglishPresenter.kt` (7 JVM tests) + results/scan screens |
 | RoboShadow comparison tool | VERIFIED_WORKING | `DiscoveryCoverageDiagnostics.kt`, JVM tests |

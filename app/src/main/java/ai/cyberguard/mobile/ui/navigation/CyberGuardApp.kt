@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -28,10 +29,14 @@ import ai.cyberguard.mobile.security.SecurityAttentionState
 import ai.cyberguard.mobile.security.PostureStatus
 import ai.cyberguard.mobile.security.analyst.EvidenceType
 import ai.cyberguard.mobile.ui.theme.*
+import ai.cyberguard.mobile.monitoring.AlertEvidenceNavigation
+import ai.cyberguard.mobile.monitoring.NotificationSettings
 import ai.cyberguard.mobile.ui.viewmodel.CyberGuardViewModel
 import kotlinx.coroutines.launch
 
 private data class Destination(val route: String, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+private fun formatMinutes(minutes: Int): String =
+    (minutes / 60).toString().padStart(2, '0') + ":" + (minutes % 60).toString().padStart(2, '0')
 private val destinations = listOf(
     Destination("dashboard", "Home", Icons.Default.Home),
     Destination("devices", "Assets", Icons.Default.Devices),
@@ -41,12 +46,25 @@ private val destinations = listOf(
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun CyberGuardApp(viewModel: CyberGuardViewModel, importLogs: () -> Unit, shareReport: (String) -> Unit) {
+@Composable fun CyberGuardApp(
+    viewModel: CyberGuardViewModel,
+    importLogs: () -> Unit,
+    shareReport: (String) -> Unit,
+    shareStructuredExport: (String) -> Unit,
+    shareCsvExport: (String) -> Unit,
+    shareFeedback: (String) -> Unit,
+    openSmartAlertId: Long?,
+    openSmartAlertNonce: Int,
+    requestNotificationPermission: () -> Unit
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     LaunchedEffect(state.error) { state.error?.let { scope.launch { snackbar.showSnackbar(it) } } }
+    LaunchedEffect(openSmartAlertId, openSmartAlertNonce) {
+        openSmartAlertId?.let { alertId -> nav.navigate("smart_alert/" + alertId) { launchSingleTop = true } }
+    }
     Scaffold(
         topBar = { CenterAlignedTopAppBar(title = { Text("CYBERGUARD AI", fontWeight = FontWeight.Bold, color = Cyan) }, actions = { IconButton(onClick = { viewModel.openAnalyst(); nav.navigate("analyst") }) { Icon(Icons.Default.Chat, "Security Investigation") }; IconButton(onClick = { nav.navigate("settings") { launchSingleTop = true } }) { Icon(Icons.Default.Settings, "Settings") } }) },
         bottomBar = { NavigationBar(containerColor = Surface) { destinations.forEach { item ->
@@ -56,21 +74,27 @@ private val destinations = listOf(
         snackbarHost = { SnackbarHost(snackbar) }
     ) { padding ->
         NavHost(navController = nav, startDestination = "dashboard", modifier = Modifier.padding(padding)) {
-            composable("dashboard") { val monitoring by viewModel.monitoring.collectAsStateWithLifecycle(); val online by viewModel.currentlyObservedIps.collectAsStateWithLifecycle(); LaunchedEffect(Unit) { viewModel.refreshMonitoringStatus() }; DashboardScreen(state, nav, importLogs, monitoring.lastConnectivityEvent, if (monitoring.enabled) monitoring.engineState.name.lowercase().replace('_', ' ') + " (" + monitoring.mode.name.lowercase() + ")" else null, online.size, onShare = { scope.launch { shareReport(viewModel.report()) } }) }
+            composable("dashboard") { val monitoring by viewModel.monitoring.collectAsStateWithLifecycle(); val online by viewModel.currentlyObservedIps.collectAsStateWithLifecycle(); LaunchedEffect(Unit) { viewModel.refreshMonitoringStatus() }; DashboardScreen(state, nav, importLogs, monitoring.lastConnectivityEvent, if (monitoring.enabled) monitoring.engineState.name.lowercase().replace('_', ' ') + " (" + monitoring.mode.name.lowercase() + ")" else null, online.size, onShare = { scope.launch { shareReport(viewModel.reportForOperatorSharing()) } }) }
             composable("devices") { val online by viewModel.currentlyObservedIps.collectAsStateWithLifecycle(); DevicesScreen(state, nav, online) }
+            composable("inventory_import") { InventoryImportPreviewScreen(viewModel, nav) }
+            composable("imported_inventory") { ImportedInventoryScreen(viewModel, nav) }
             composable("asset_changes") { AssetChangesScreen(viewModel, nav) }
             composable("posture") { PostureScreen(viewModel, nav) }
             composable("smart_alerts") { SmartAlertsScreen(viewModel, nav) }
+            composable("smart_alert/{id}") { entry -> SmartAlertDetailScreen(viewModel, entry.arguments?.getString("id")?.toLongOrNull(), nav) }
+            composable("asset_change/{id}") { entry -> AssetChangeDetailScreen(viewModel, entry.arguments?.getString("id")?.toLongOrNull(), nav) }
             composable("audit") { AuditScreen(viewModel, nav) }
             composable("discovery") { DiscoveryScreen(state, viewModel, nav) }
             composable("discovery_results/{id}") { entry -> DiscoveryResultsScreen(viewModel, entry.arguments?.getString("id")?.toLongOrNull(), nav) }
             composable("incidents") { IncidentsScreen(state, nav, viewModel) }
-            composable("reports") { ReportsScreen(state, onShare = { scope.launch { shareReport(viewModel.report()) } }) }
-            composable("settings") { SettingsScreen(state, viewModel) }
+            composable("reports") { ReportsScreen(state, onShare = { scope.launch { shareReport(viewModel.reportForOperatorSharing()) } }, onShareStructured = { scope.launch { shareStructuredExport(viewModel.structuredExportForOperatorSharing()) } }, onShareCsv = { scope.launch { shareCsvExport(viewModel.csvExportForOperatorSharing()) } }, onHistory = { nav.navigate("export_history") }) }
+            composable("export_history") { ExportHistoryScreen(viewModel, nav) }
+            composable("settings") { SettingsScreen(state, viewModel, requestNotificationPermission, onFeedback = { nav.navigate("feedback") }) }
+            composable("feedback") { FeedbackScreen(state, nav, shareFeedback) }
             composable("analyst") { AnalystScreen(viewModel, nav) }
             composable("name_devices") { GuidedNamingScreen(state, viewModel, nav) }
             composable("device/{id}") { entry -> DeviceDetail(state.assets.firstOrNull { it.id == entry.arguments?.getString("id")?.toLongOrNull() }, viewModel, nav) }
-            composable("finding/{id}") { entry -> IncidentDetail(state.findings.firstOrNull { it.id == entry.arguments?.getString("id")?.toLongOrNull() }, nav) }
+            composable("finding/{id}") { entry -> IncidentDetail(state.findings.firstOrNull { it.id == entry.arguments?.getString("id")?.toLongOrNull() }, viewModel, nav) }
             composable("incident_record/{id}") { entry -> CorrelatedIncidentDetail(state.incidents.firstOrNull { it.id == entry.arguments?.getString("id")?.toLongOrNull() }, nav) }
             composable("session/{id}") { entry -> DiscoverySessionDetail(state.sessions.firstOrNull { it.id == entry.arguments?.getString("id")?.toLongOrNull() }, nav) }
         }
@@ -98,6 +122,7 @@ private val destinations = listOf(
         item { SectionHeader("Quick actions") }
         item { QuickActionCard("Start authorised discovery", "Review the approved private subnet before probing.", { nav.navigate("discovery") }) }
         item { QuickActionCard("Import Suricata EVE JSONL", "Select an authorised local sensor export.", importLogs) }
+        item { QuickActionCard("Preview router/AP inventory CSV", "Validate provider-declared inventory before it can affect any local record.", { nav.navigate("inventory_import") }) }
         item { QuickActionCard("Generate security report", "Create a local report and share through Android.", onShare) }
         item { SectionHeader("Recent findings", "View all") { nav.navigate("incidents") } }
         item { ActivityTimeline(state.findings) { nav.navigate("finding/" + it.id) } }
@@ -149,7 +174,7 @@ private val destinations = listOf(
         item { Text("Alerts are evidence-backed observations. They do not establish compromise or prove an endpoint is unsafe.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
         if (alerts.isEmpty()) item { EmptyState("No security alerts", "No evidence-backed alert decisions are stored locally.") }
         else items(alerts, key = { it.id }) { alert ->
-            ElevatedCard(Modifier.fillMaxWidth().testTag("smart_alert_" + alert.id)) {
+            ElevatedCard(Modifier.fillMaxWidth().testTag("smart_alert_" + alert.id).clickable { nav.navigate("smart_alert/" + alert.id) }) {
                 Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
                     Text(alert.title, style = MaterialTheme.typography.titleSmall)
                     Text(alert.severity.name, color = if (alert.severity == SmartAlertSeverity.HIGH) Critical else Amber)
@@ -159,6 +184,51 @@ private val destinations = listOf(
                 }
             }
         }
+    }
+}
+
+@Composable private fun SmartAlertDetailScreen(viewModel: CyberGuardViewModel, alertId: Long?, nav: NavHostController) {
+    val alerts by viewModel.smartAlerts.collectAsStateWithLifecycle()
+    val alert = alerts.firstOrNull { it.id == alertId }
+    if (alert == null) {
+        EmptyState("Alert unavailable", "The alert may not be available in the local inbox.")
+        return
+    }
+    LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
+        item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
+        item { SectionHeader("Security alert") }
+        item { Text(alert.title, style = MaterialTheme.typography.titleLarge) }
+        item { Text(alert.severity.name, color = if (alert.severity == SmartAlertSeverity.HIGH) Critical else Amber) }
+        item { Text(alert.detail, color = SecondaryText) }
+        alert.endpointIp?.let { endpointIp -> item { Text("Observed endpoint: " + endpointIp, fontFamily = TechnicalFont) } }
+        item { Text("Evidence reference: " + alert.evidenceReference, fontFamily = TechnicalFont, style = MaterialTheme.typography.bodySmall) }
+        item { Text("This is an evidence-backed observation. It does not prove compromise or complete network visibility.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        AlertEvidenceNavigation.destination(alert.evidenceReference)?.let { destination ->
+            item {
+                Button(onClick = { nav.navigate(destination) }) {
+                    Text(if (alert.evidenceReference.startsWith("finding:")) "View related finding" else "View observed change")
+                }
+            }
+        }
+        if (!alert.acknowledged) item { OutlinedButton(onClick = { viewModel.acknowledgeSmartAlert(alert.id) }) { Text("Acknowledge") } }
+    }
+}
+
+@Composable private fun AssetChangeDetailScreen(viewModel: CyberGuardViewModel, changeId: Long?, nav: NavHostController) {
+    val changes by viewModel.assetChanges.collectAsStateWithLifecycle()
+    val change = changes.firstOrNull { it.id == changeId }
+    if (change == null) {
+        EmptyState("Change unavailable", "The related change is not available in the local history.")
+        return
+    }
+    LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
+        item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
+        item { SectionHeader("Observed asset change") }
+        item { Text(change.category.name.lowercase().replace('_', ' '), style = MaterialTheme.typography.titleLarge) }
+        item { Text(change.ipAddress, fontFamily = TechnicalFont) }
+        if (change.port >= 0) item { Text("Approved TCP port " + change.port, color = SecondaryText) }
+        item { Text("Observed at " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(change.detectedAt)), color = SecondaryText) }
+        item { Text("This comparison covers authorised TCP observations. A missing response does not prove a device is gone, offline, or safe.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
     }
 }
 
@@ -207,6 +277,7 @@ private val destinations = listOf(
 @Composable private fun AssetChangesScreen(viewModel: CyberGuardViewModel, nav: NavHostController) {
     val changes by viewModel.assetChanges.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf("All") }
+    val acknowledgementDrafts = remember { mutableStateMapOf<Long, String>() }
     val filtered = changes.filter { change ->
         when (filter) {
             "Newly observed" -> change.category == AssetChangeCategory.NEW_OBSERVATION
@@ -253,7 +324,10 @@ private val destinations = listOf(
                         if (change.port >= 0) Text("Approved TCP port " + change.port, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
                         Text(change.explanation, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
                         Text("Current check #" + change.currentSessionId + " · baseline #" + change.baselineSessionId, color = SecondaryText, style = MaterialTheme.typography.labelSmall)
-                        if (!change.acknowledged) OutlinedButton(onClick = { viewModel.acknowledgeAssetChange(change.id) }) { Text("Acknowledge") }
+                        if (!change.acknowledged) {
+                            OutlinedTextField(value = acknowledgementDrafts[change.id] ?: "", onValueChange = { acknowledgementDrafts[change.id] = it.take(500) }, label = { Text("Acknowledgement rationale") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                            OutlinedButton(onClick = { viewModel.acknowledgeAssetChange(change.id, acknowledgementDrafts[change.id] ?: "") }, enabled = !acknowledgementDrafts[change.id].isNullOrBlank()) { Text("Acknowledge") }
+                        }
                     }
                 }
             }
@@ -265,6 +339,14 @@ private val destinations = listOf(
     var scope by rememberSaveable(state.approvedScope) { mutableStateOf(state.approvedScope) }
     var roboShadowIps by rememberSaveable { mutableStateOf("") }
     var confirm by remember { mutableStateOf(false) }
+    var showCapabilityAcknowledgement by rememberSaveable { mutableStateOf(false) }
+    fun requestScopeApproval() {
+        if (ai.cyberguard.mobile.security.CapabilityLimitsAcknowledgement.isRequired(state.hasAcknowledgedCapabilities)) {
+            showCapabilityAcknowledgement = true
+        } else {
+            confirm = true
+        }
+    }
     val scannerComparison by viewModel.scannerComparison.collectAsStateWithLifecycle()
     val completedSession by viewModel.completedDiscoverySession.collectAsStateWithLifecycle()
     val mdnsAds by viewModel.mdnsAdvertisements.collectAsStateWithLifecycle()
@@ -288,7 +370,7 @@ private val destinations = listOf(
         item {
             val suggested = remember(state.scanning) { viewModel.localNetworkContext().suggestedScope }
             Button(
-                onClick = { scope = suggested!!; confirm = true },
+                onClick = { scope = suggested!!; requestScopeApproval() },
                 enabled = !state.scanning && suggested != null,
                 modifier = Modifier.fillMaxWidth().testTag("quick_scan_button")
             ) { Text(if (state.scanning) "Check running…" else "Check my business network") }
@@ -314,7 +396,8 @@ private val destinations = listOf(
                         }
                     }
                     OutlinedTextField(value = scope, onValueChange = { scope = it }, modifier = Modifier.fillMaxWidth().testTag("approved_subnet_input"), label = { Text("Approved private range") }, placeholder = { Text("192.168.1.0/24") }, singleLine = true)
-                    OutlinedButton(onClick = { confirm = true }, enabled = !state.scanning, modifier = Modifier.fillMaxWidth()) { Text("Approve and check this range") }
+                    Text("This local profile is for " + state.businessName + ". Change the client/site name in Settings before beginning a different assessment.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { requestScopeApproval() }, enabled = !state.scanning, modifier = Modifier.fillMaxWidth()) { Text("Approve and check this range") }
                 }
             }
         }
@@ -338,6 +421,25 @@ private val destinations = listOf(
             Text(comparison.explanation, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
             if (comparison.comparable) Text("Both: " + comparison.seenByBoth.size + " · RoboShadow only: " + comparison.onlyRoboShadow.size + " · CyberGuard only: " + comparison.onlyCyberGuard.size, color = Cyan, style = MaterialTheme.typography.bodySmall)
         } } } }
+        item { SectionHeader("Recent approved assessments") }
+        if (state.assessments.isEmpty()) item { EmptyState("No approved assessments", "Approve a private range to create a local assessment record.") }
+        else items(state.assessments.take(5), key = { it.id }) { assessment ->
+            ElevatedCard(
+                Modifier.fillMaxWidth().testTag("assessment_" + assessment.id).then(
+                    if (assessment.discoverySessionId != null) Modifier.clickable { nav.navigate("session/" + assessment.discoverySessionId) } else Modifier
+                )
+            ) {
+                Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
+                    Text(assessment.businessName, style = MaterialTheme.typography.titleSmall)
+                    Text(assessment.scope, fontFamily = TechnicalFont, style = MaterialTheme.typography.bodySmall)
+                    Text(when (assessment.status) {
+                        "DISCOVERY_COMPLETED" -> "Check completed and linked to discovery #" + assessment.discoverySessionId
+                        "DISCOVERY_FAILED" -> "Check did not complete; no discovery session is linked."
+                        else -> "Approved; discovery has not completed yet."
+                    }, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
         item { SectionHeader("Discovery history") }
         if (state.sessions.isEmpty()) item { EmptyState("No discovery sessions", "Completed and failed authorised checks will be recorded here.") }
         else items(state.sessions.take(5), key = { it.id }) { session ->
@@ -353,10 +455,26 @@ private val destinations = listOf(
         }
         item { NetworkCoverageCard() }
     }
+    if (showCapabilityAcknowledgement) AlertDialog(
+        onDismissRequest = { showCapabilityAcknowledgement = false },
+        title = { Text("Before your first check") },
+        text = { Text(ai.cyberguard.mobile.security.CapabilityLimitsAcknowledgement.MESSAGE) },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    viewModel.acknowledgeCapabilityLimits()
+                    showCapabilityAcknowledgement = false
+                    confirm = true
+                },
+                modifier = Modifier.testTag("capability_limits_acknowledge")
+            ) { Text("I understand") }
+        },
+        dismissButton = { TextButton(onClick = { showCapabilityAcknowledgement = false }) { Text("Cancel") } }
+    )
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("Allow this check?") },
-        text = { Text(ai.cyberguard.mobile.security.PlainEnglishPresenter.consentText(remember(confirm) { viewModel.localNetworkContext().ssid })) },
+        text = { Text(ai.cyberguard.mobile.security.PlainEnglishPresenter.consentText(remember(confirm) { viewModel.localNetworkContext().ssid }, scope, state.businessName)) },
         confirmButton = { TextButton(onClick = { confirm = false; viewModel.startDiscovery(scope) }, modifier = Modifier.testTag("consent_approve")) { Text("Allow") } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } }
     )
@@ -633,24 +751,185 @@ private val destinations = listOf(
     }
 }
 
-@Composable private fun ReportsScreen(state: ai.cyberguard.mobile.ui.viewmodel.SecurityUiState, onShare: () -> Unit) {
+@Composable private fun ReportsScreen(state: ai.cyberguard.mobile.ui.viewmodel.SecurityUiState, onShare: () -> Unit, onShareStructured: () -> Unit, onShareCsv: () -> Unit, onHistory: () -> Unit) {
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.md)) {
         item { SectionHeader("Local reports") }
         item { Text("Reports use only device inventory, recorded findings, and imported IDS events stored locally on this phone.", color = SecondaryText) }
         item { CyberGuardMetricCard("Report scope", state.assets.size.toString() + " assets", Cyan, Modifier.fillMaxWidth()) }
         item { Button(onClick = onShare, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(CyberGuardSpacing.xs)); Text("Generate and share report") } }
+        item { OutlinedButton(onClick = onShareCsv, modifier = Modifier.fillMaxWidth()) { Text("Share structured CSV export") } }
+        item { OutlinedButton(onClick = onShareStructured, modifier = Modifier.fillMaxWidth().testTag("share_jsonl_export")) { Text("Share structured JSONL export") } }
+        item { Text("JSONL and CSV contain recorded assessment, asset, and finding rows. Choose a share destination deliberately; CyberGuard does not upload them.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        item { TextButton(onClick = onHistory, modifier = Modifier.fillMaxWidth()) { Text("View export preparation history") } }
         item { NetworkCoverageCard() }
     }
 }
 
-@Composable private fun SettingsScreen(state: ai.cyberguard.mobile.ui.viewmodel.SecurityUiState, viewModel: CyberGuardViewModel) {
+@Composable private fun ImportedInventoryScreen(viewModel: CyberGuardViewModel, nav: NavHostController) {
+    val inventory by viewModel.importedInventory.collectAsStateWithLifecycle()
+    val localState by viewModel.uiState.collectAsStateWithLifecycle()
+    val observedIps = remember(localState.assets) { localState.assets.mapTo(mutableSetOf()) { it.ipAddress } }
+    LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
+        item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
+        item { SectionHeader("Imported provider inventory") }
+        item { Text("Provider-declared inventory is separate evidence. It does not prove physical identity, alter asset trust, or overwrite handset observations.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        if (inventory.isEmpty()) item { EmptyState("No imported inventory", "Validate and explicitly save a router/AP CSV preview first.") }
+        else items(inventory, key = { it.id }) { row -> ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card)) {
+            Text(row.ipAddress, fontFamily = TechnicalFont, style = MaterialTheme.typography.titleSmall)
+            Text((row.declaredName ?: "Unnamed provider record") + " · " + (row.declaredStatus ?: "status not supplied"), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Text(row.provider + " · batch " + row.batchId.take(8) + " · CSV row " + row.sourceRow, color = SecondaryText, style = MaterialTheme.typography.labelSmall)
+            Text(if (row.ipAddress in observedIps) "A local handset observation also uses this IP. This is an address comparison, not proof of the same device." else "No retained local handset observation currently uses this IP.", color = if (row.ipAddress in observedIps) Amber else SecondaryText, style = MaterialTheme.typography.labelSmall)
+        } } }
+    }
+}
+
+@Composable private fun InventoryImportPreviewScreen(viewModel: CyberGuardViewModel, nav: NavHostController) {
+    var provider by rememberSaveable { mutableStateOf("Router/AP CSV") }
+    var csv by rememberSaveable { mutableStateOf("") }
+    var preview by remember { mutableStateOf<ai.cyberguard.mobile.security.InventoryImportPreview?>(null) }
+    LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
+        item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
+        item { SectionHeader("Preview router/AP inventory") }
+        item { Text("Paste a read-only CSV export from a router or access point. This validates the provider-declared rows only; it does not connect to equipment, store credentials, change assets, or prove identity.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        item { OutlinedTextField(value = provider, onValueChange = { provider = it.take(80) }, label = { Text("Provider/source label") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
+        item { OutlinedTextField(value = csv, onValueChange = { csv = it.take(100_000) }, label = { Text("CSV inventory") }, placeholder = { Text("IP Address,Device Name,MAC Address,Status") }, modifier = Modifier.fillMaxWidth(), minLines = 6) }
+        item { Button(onClick = { preview = ai.cyberguard.mobile.security.InventoryImport.previewCsv(csv, provider.ifBlank { "Router/AP CSV" }) }, enabled = csv.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Validate preview") } }
+        preview?.let { result ->
+            item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
+                Text(result.accepted.size.toString() + " accepted row(s) · " + result.rejectedRows.size + " rejected row(s)", style = MaterialTheme.typography.titleSmall)
+                Text(result.limitation, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                if (result.rejectedRows.isNotEmpty()) Text("Rejected CSV rows: " + result.rejectedRows.joinToString(), color = Amber, style = MaterialTheme.typography.bodySmall)
+            } } }
+            items(result.accepted.take(50), key = { it.rowNumber }) { row -> ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card)) { Text(row.ipAddress, fontFamily = TechnicalFont); Text((row.declaredName ?: "Unnamed provider record") + " · " + (row.declaredStatus ?: "status not supplied"), color = SecondaryText, style = MaterialTheme.typography.bodySmall) } } }
+            item { Button(onClick = { viewModel.saveImportedInventory(result) }, enabled = result.accepted.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Save " + result.accepted.size + " imported evidence row(s)") } }
+            item { TextButton(onClick = { nav.navigate("imported_inventory") }, modifier = Modifier.fillMaxWidth()) { Text("View saved imported inventory") } }
+            item { Text("Saving keeps this provider-declared evidence separate from CyberGuard asset observations. It does not change trust, names, or findings.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+            if (result.accepted.size > 50) item { Text("Showing the first 50 accepted rows.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+@Composable private fun ExportHistoryScreen(viewModel: CyberGuardViewModel, nav: NavHostController) {
+    val events by viewModel.auditEvents.collectAsStateWithLifecycle()
+    val exports = events.filter { it.category == AuditEventCategory.REPORT_EXPORTED }
+    LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
+        item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
+        item { SectionHeader("Export preparation history") }
+        item { Text("These entries confirm that CyberGuard prepared local content for Android sharing. They do not confirm a receiving app sent, stored, or delivered it.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        if (exports.isEmpty()) item { EmptyState("No prepared exports", "Create a report, CSV, or JSONL export to record a local preparation event.") }
+        else items(exports, key = { it.id }) { event ->
+            ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
+                Text(event.action, style = MaterialTheme.typography.titleSmall)
+                Text(event.evidenceReference ?: event.sourceRecordId ?: "No linked assessment", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                Text(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(event.eventTime)), color = SecondaryText, style = MaterialTheme.typography.labelSmall)
+            } }
+        }
+    }
+}
+
+@Composable private fun FeedbackScreen(
+    state: ai.cyberguard.mobile.ui.viewmodel.SecurityUiState,
+    nav: NavHostController,
+    shareFeedback: (String) -> Unit
+) {
+    var message by rememberSaveable { mutableStateOf("") }
+    var includeProfileContext by rememberSaveable { mutableStateOf(false) }
+    LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.md)) {
+        item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
+        item { SectionHeader("Send product feedback") }
+        item { Text("Feedback stays on this device until you deliberately choose an Android share destination. CyberGuard does not upload it.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        item { OutlinedTextField(value = message, onValueChange = { message = it.take(2_000) }, label = { Text("What worked, confused you, or needs improvement?") }, modifier = Modifier.fillMaxWidth().testTag("feedback_message"), minLines = 4) }
+        item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Include client/site profile context")
+                    Text("Optional: shares only the saved profile name and operating role. It never includes addresses, assets, findings, scans, or assessment evidence.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = includeProfileContext, onCheckedChange = { includeProfileContext = it }, modifier = Modifier.testTag("feedback_include_profile"))
+            }
+        } } }
+        item { Button(onClick = { shareFeedback(ai.cyberguard.mobile.security.FeedbackBuilder.build(message, includeProfileContext, state.businessName, state.operatorRole)) }, enabled = message.isNotBlank(), modifier = Modifier.fillMaxWidth().testTag("feedback_share")) { Text("Choose how to send feedback") } }
+    }
+}
+
+@Composable private fun SettingsScreen(
+    state: ai.cyberguard.mobile.ui.viewmodel.SecurityUiState,
+    viewModel: CyberGuardViewModel,
+    requestNotificationPermission: () -> Unit,
+    onFeedback: () -> Unit
+) {
     val monitoring by viewModel.monitoring.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { viewModel.refreshMonitoringStatus() }
     var name by rememberSaveable(state.businessName) { mutableStateOf(state.businessName) }
+    var operatorRole by rememberSaveable(state.operatorRole) { mutableStateOf(state.operatorRole) }
+    val context = LocalContext.current
+    val notificationSettings = remember(context) { NotificationSettings(context) }
+    var alertsEnabled by remember { mutableStateOf(notificationSettings.alertsEnabled) }
+    var soundEnabled by remember { mutableStateOf(notificationSettings.soundEnabled) }
+    var vibrationEnabled by remember { mutableStateOf(notificationSettings.vibrationEnabled) }
+    var quietHoursEnabled by remember { mutableStateOf(notificationSettings.quietHoursEnabled) }
+    var quietStartMinutes by remember { mutableStateOf(notificationSettings.quietStartMinutes) }
+    var quietEndMinutes by remember { mutableStateOf(notificationSettings.quietEndMinutes) }
+    var cooldownMinutes by remember { mutableStateOf((notificationSettings.cooldownMillis / 60_000L).toInt()) }
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.md)) {
         item { SectionHeader("Settings") }
-        item { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Business name") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
-        item { Button(onClick = { viewModel.saveBusinessName(name) }) { Text("Save business profile") } }
+        item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
+            Text("Operating role", style = MaterialTheme.typography.titleSmall)
+            Text("This is local report context, not a security claim or permission level.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
+                listOf("IT consultant / MSP", "Business owner with IT support").forEach { role ->
+                    FilterChip(selected = operatorRole == role, onClick = { operatorRole = role; viewModel.saveOperatorRole(role) }, label = { Text(if (role.startsWith("IT consultant")) "Consultant / MSP" else "Owner + IT") })
+                }
+            }
+        } } }
+        item { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Client or site name") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
+        item { Button(onClick = { viewModel.saveBusinessName(name) }) { Text("Save client/site") } }
+        item { OutlinedButton(onClick = onFeedback, modifier = Modifier.fillMaxWidth()) { Text("Send product feedback") } }
+        item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
+            Text("Security alerts", style = MaterialTheme.typography.titleSmall)
+            Text("Alerts open evidence-backed observations in CyberGuard. They are not proof of compromise or complete network visibility.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Enable alerts", modifier = Modifier.weight(1f))
+                Switch(checked = alertsEnabled, onCheckedChange = { alertsEnabled = it; notificationSettings.setAlertsEnabled(it) })
+            }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Sound", modifier = Modifier.weight(1f))
+                Switch(checked = soundEnabled, enabled = alertsEnabled, onCheckedChange = { soundEnabled = it; notificationSettings.setSoundEnabled(it) })
+            }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Vibration", modifier = Modifier.weight(1f))
+                Switch(checked = vibrationEnabled, enabled = alertsEnabled, onCheckedChange = { vibrationEnabled = it; notificationSettings.setVibrationEnabled(it) })
+            }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Quiet hours")
+                    Text("Ordinary alerts are silent from " + formatMinutes(quietStartMinutes) + " to " + formatMinutes(quietEndMinutes) + "; high-priority alerts can still notify.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = quietHoursEnabled, enabled = alertsEnabled, onCheckedChange = { quietHoursEnabled = it; notificationSettings.setQuietHoursEnabled(it) })
+            }
+            if (quietHoursEnabled && alertsEnabled) {
+                Text("Quiet hours start", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
+                    listOf(20, 21, 22, 23).forEach { hour ->
+                        FilterChip(selected = quietStartMinutes == hour * 60, onClick = { quietStartMinutes = hour * 60; notificationSettings.setQuietStartMinutes(quietStartMinutes) }, label = { Text(String.format("%02d:00", hour)) })
+                    }
+                }
+                Text("Quiet hours end", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
+                    listOf(6, 7, 8).forEach { hour ->
+                        FilterChip(selected = quietEndMinutes == hour * 60, onClick = { quietEndMinutes = hour * 60; notificationSettings.setQuietEndMinutes(quietEndMinutes) }, label = { Text(String.format("%02d:00", hour)) })
+                    }
+                }
+            }
+            Text("Repeat-alert cooldown", style = MaterialTheme.typography.labelMedium)
+            Text("Do not repeat an alert from the same rule for:", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
+                listOf(15, 30, 60).forEach { minutes ->
+                    FilterChip(selected = cooldownMinutes == minutes, enabled = alertsEnabled, onClick = { cooldownMinutes = minutes; notificationSettings.setCooldownMinutes(minutes.toLong()) }, label = { Text(minutes.toString() + " min") })
+                }
+            }
+            OutlinedButton(onClick = requestNotificationPermission) { Text("Allow device notifications") }
+        } } }
         item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
             Text("Monitoring", style = MaterialTheme.typography.titleSmall)
             Text("Best-effort scheduled checks or an explicitly started dedicated session. Neither is guaranteed continuous monitoring; Android may defer or stop work.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
@@ -758,6 +1037,7 @@ private val destinations = listOf(
 
 @Composable private fun DeviceDetail(asset: AssetEntity?, viewModel: CyberGuardViewModel, nav: NavHostController) {
     if (asset == null) { EmptyState("Asset unavailable", "This asset may have been removed."); return }
+    var trustRationale by rememberSaveable(asset.id) { mutableStateOf("") }
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
         item { Text(asset.userName ?: asset.hostname ?: asset.ipAddress, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
@@ -765,17 +1045,22 @@ private val destinations = listOf(
             Text("Observed IP: " + asset.ipAddress); Text("Hostname: " + (asset.hostname ?: "Not available")); Text("Reachable services: " + asset.services.ifBlank { "None observed" }); Text("Discovery method: " + asset.discoveryMethod); Text("Identity confidence: " + asset.confidence + "%")
             Text("Observed facts do not establish persistent physical identity.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
         } } }
-        item { Button(onClick = { viewModel.setTrusted(asset, !asset.trusted) }) { Text(if (asset.trusted) "Remove trusted designation" else "Mark as trusted") } }
+        item { Text("Trust is an ownership label, not a security assessment. Record why you are changing it.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        item { OutlinedTextField(value = trustRationale, onValueChange = { trustRationale = it.take(500) }, label = { Text("Ownership/trust rationale") }, modifier = Modifier.fillMaxWidth(), minLines = 2) }
+        item { Button(onClick = { viewModel.setTrusted(asset, !asset.trusted, trustRationale) }, enabled = trustRationale.isNotBlank()) { Text(if (asset.trusted) "Remove trusted designation" else "Mark as trusted") } }
     }
 }
 
-@Composable private fun IncidentDetail(finding: FindingEntity?, nav: NavHostController) {
+@Composable private fun IncidentDetail(finding: FindingEntity?, viewModel: CyberGuardViewModel, nav: NavHostController) {
     if (finding == null) { EmptyState("Finding unavailable", "It may have been resolved or removed."); return }
+    var rationale by rememberSaveable(finding.id) { mutableStateOf("") }
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
         item { Row { Text(finding.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); SeverityBadge(finding.severity) } }
         item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("Observation summary", fontWeight = FontWeight.SemiBold); Text(finding.detail); Text("Evidence: " + finding.evidence.ifBlank { "Local finding record" }, color = SecondaryText, style = MaterialTheme.typography.bodySmall) } } }
         item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("Security Analysis", fontWeight = FontWeight.SemiBold, color = Purple); Text("This deterministic analysis recommends validating source evidence and confirming asset ownership before containment or remediation.", color = SecondaryText) } } }
+        item { OutlinedTextField(value = rationale, onValueChange = { rationale = it.take(500) }, label = { Text("Finding decision rationale") }, modifier = Modifier.fillMaxWidth(), minLines = 2) }
+        item { Button(onClick = { viewModel.setFindingResolved(finding, !finding.resolved, rationale) }, enabled = rationale.isNotBlank()) { Text(if (finding.resolved) "Reopen finding" else "Resolve finding") } }
         item { NetworkCoverageCard() }
     }
 }

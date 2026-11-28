@@ -30,6 +30,50 @@ object AuditEventFactory {
         evidenceQuality = AuditEvidenceQuality.OBSERVED
     )
 
+    fun reportPreparedForSharing(assessment: AssessmentSessionEntity?, now: Long = System.currentTimeMillis()) =
+        operator(
+            category = AuditEventCategory.REPORT_EXPORTED,
+            action = "Prepared local report for operator sharing",
+            target = assessment?.let { "assessment:" + it.id } ?: "report:current_inventory",
+            current = assessment?.scope,
+            now = now
+        ).copy(
+            correlationId = assessment?.let { "assessment:" + it.id },
+            evidenceReference = assessment?.let { "assessment:" + it.id } ?: "report:current_inventory"
+        )
+
+    fun structuredExportPreparedForSharing(assessment: AssessmentSessionEntity?, format: String = "JSONL", now: Long = System.currentTimeMillis()) =
+        operator(
+            category = AuditEventCategory.REPORT_EXPORTED,
+            action = "Prepared local " + format + " export for operator sharing",
+            target = assessment?.let { "assessment:" + it.id } ?: "export:current_inventory",
+            current = assessment?.scope,
+            now = now
+        ).copy(
+            correlationId = assessment?.let { "assessment:" + it.id },
+            evidenceReference = assessment?.let { "assessment:" + it.id } ?: "export:current_inventory"
+        )
+
+    fun inventoryImported(batchId: String, provider: String, count: Int, now: Long = System.currentTimeMillis()) =
+        operator(
+            category = AuditEventCategory.INVENTORY_IMPORTED,
+            action = "Imported provider-declared inventory",
+            target = "inventory_batch:" + batchId,
+            current = "provider=" + provider + "; rows=" + count,
+            actionId = "inventory:" + batchId,
+            now = now
+        ).copy(correlationId = "inventory_batch:" + batchId, evidenceReference = "inventory_batch:" + batchId)
+
+    fun scopeApproved(scope: String, actionId: String = UUID.randomUUID().toString(), now: Long = System.currentTimeMillis()) =
+        operator(
+            category = AuditEventCategory.SCOPE_APPROVED,
+            action = "Approved discovery scope",
+            target = "network_scope:" + scope,
+            current = scope,
+            actionId = actionId,
+            now = now
+        ).copy(evidenceReference = "network_scope:" + scope)
+
     /**
      * actionId identifies one operator command.  A retry must pass the same value;
      * independently initiated commands use distinct UUIDs even in the same millisecond.

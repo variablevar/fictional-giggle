@@ -83,7 +83,13 @@ class DedicatedMonitoringService : Service() {
                     }
                     statusStore.recordAttempt(System.currentTimeMillis())
                     try {
-                        scanRunner(applicationContext)
+                        scanRunner(applicationContext)?.let { sessionId ->
+                            AlertPipeline.processCompletedScan(
+                                applicationContext,
+                                SecurityDatabase.get(applicationContext).securityDao(),
+                                sessionId
+                            )
+                        }
                         val now = System.currentTimeMillis()
                         statusStore.recordSuccess(now)
                         statusStore.setEngineState(MonitoringStatusReducer.checkSucceeded())
@@ -159,10 +165,12 @@ class DedicatedMonitoringService : Service() {
         const val CHANNEL_ID = "dedicated_monitoring"
 
         /** Test hook: replaces the production scan. */
-        internal var scanRunner: suspend (Context) -> Unit = { context ->
+        internal var scanRunner: suspend (Context) -> Long? = { context ->
             val scope = context.getSharedPreferences("cg_local_events", Context.MODE_PRIVATE).getString("approved_scope", null)
             if (scope != null && NetworkScopeValidator.isApprovedScope(scope)) {
-                NetworkDiscovery(SecurityDatabase.get(context).securityDao()).scan(scope)
+                NetworkDiscovery(SecurityDatabase.get(context).securityDao()).scan(scope).sessionId
+            } else {
+                null
             }
         }
 

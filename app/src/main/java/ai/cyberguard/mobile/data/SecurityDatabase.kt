@@ -15,7 +15,7 @@ enum class IncidentStatus { NEW, INVESTIGATING, RESOLVED, FALSE_POSITIVE }
 enum class AnalystResponseOrigin { DETERMINISTIC, ANTARES_LOCAL, FALLBACK }
 enum class AssetChangeCategory { NEW_OBSERVATION, SERVICE_OBSERVED, SERVICE_NOT_OBSERVED, ENDPOINT_NOT_OBSERVED, ENDPOINT_REOBSERVED, BASELINE_CREATED }
 enum class AttestationAnswer { YES, NO, UNKNOWN, NOT_APPLICABLE }
-enum class AuditEventCategory { DISCOVERY_STARTED, DISCOVERY_COMPLETED, DISCOVERY_FAILED, DISCOVERY_CANCELLED, ENDPOINT_NEWLY_OBSERVED, ENDPOINT_NOT_OBSERVED, SERVICE_OBSERVED, SERVICE_NOT_OBSERVED, FINDING_CREATED, INCIDENT_STATUS_CHANGED, IDS_EVENT_IMPORTED, ALERT_CREATED, ALERT_ACKNOWLEDGED, DEVICE_TRUST_CHANGED, DEVICE_MARKED_TRUSTED, DEVICE_MARKED_UNRECOGNISED, DEVICE_RENAMED, SCOPE_APPROVED, REPORT_EXPORTED, CONNECTIVITY_LOST, CONNECTIVITY_RESTORED, TRANSPORT_CHANGED, INTERNET_REACHABILITY_LOST, INTERNET_REACHABILITY_RESTORED, MONITORING_CHECK_FAILED }
+enum class AuditEventCategory { DISCOVERY_STARTED, DISCOVERY_COMPLETED, DISCOVERY_FAILED, DISCOVERY_CANCELLED, ENDPOINT_NEWLY_OBSERVED, ENDPOINT_NOT_OBSERVED, SERVICE_OBSERVED, SERVICE_NOT_OBSERVED, FINDING_CREATED, FINDING_STATUS_CHANGED, ASSET_CHANGE_ACKNOWLEDGED, INVENTORY_IMPORTED, INCIDENT_STATUS_CHANGED, IDS_EVENT_IMPORTED, ALERT_CREATED, ALERT_ACKNOWLEDGED, DEVICE_TRUST_CHANGED, DEVICE_MARKED_TRUSTED, DEVICE_MARKED_UNRECOGNISED, DEVICE_RENAMED, SCOPE_APPROVED, REPORT_EXPORTED, CONNECTIVITY_LOST, CONNECTIVITY_RESTORED, TRANSPORT_CHANGED, INTERNET_REACHABILITY_LOST, INTERNET_REACHABILITY_RESTORED, MONITORING_CHECK_FAILED }
 enum class AuditSeverity { INFO, LOW, MEDIUM, HIGH, CRITICAL }
 enum class AuditActorType { SYSTEM, OPERATOR_LOCAL, SENSOR, IMPORTED_SOURCE }
 enum class AuditOutcome { SUCCESS, FAILURE, UNKNOWN }
@@ -25,9 +25,22 @@ enum class AuditedMutationResult { APPLIED, NO_CHANGE, MISSING }
 enum class SmartAlertCategory { NEW_ENDPOINT, ENDPOINT_NOT_OBSERVED, SERVICE_CHANGE, MONITORING_FAILURE, HIGH_SEVERITY_IDS_EVENT, REVIEW_REQUIRED }
 enum class SmartAlertSeverity { INFO, WARNING, HIGH }
 
-@Entity(tableName = "assets", indices = [Index(value = ["ipAddress"], unique = true)])
+object SiteProfileIds { const val LEGACY: Long = 1L }
+
+@Entity(tableName = "site_profiles", indices = [Index(value = ["displayName"], unique = true), Index("updatedAt")])
+data class SiteProfileEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val displayName: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val archivedAt: Long? = null,
+    val isLegacy: Boolean = false
+)
+
+@Entity(tableName = "assets", indices = [Index("siteId"), Index(value = ["siteId", "ipAddress"], unique = true)])
 data class AssetEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val siteId: Long = SiteProfileIds.LEGACY,
     val ipAddress: String, val hostname: String? = null, val macAddress: String? = null,
     val classification: String? = null, val firstSeen: Long, val lastSeen: Long,
     val status: AssetStatus, val services: String = "", val userName: String? = null,
@@ -36,9 +49,10 @@ data class AssetEntity(
     val lastDiscoveryScope: String = ""
 )
 
-@Entity(tableName = "discovery_sessions", indices = [Index("startedAt"), Index("scope")])
+@Entity(tableName = "discovery_sessions", indices = [Index("siteId"), Index("startedAt"), Index("scope")])
 data class DiscoverySessionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val siteId: Long = SiteProfileIds.LEGACY,
     val scope: String, val startedAt: Long, val completedAt: Long? = null,
     val status: DiscoveryStatus = DiscoveryStatus.RUNNING, val checkedHosts: Int = 0,
     val reachableHosts: Int = 0, val newAssets: Int = 0, val serviceChanges: Int = 0,
@@ -49,6 +63,21 @@ data class DiscoverySessionEntity(
     val candidateAddresses: Int = 0, val hostsActuallyChecked: Int = 0,
     val attemptedTcpProbes: Int = 0, val positiveTcpObservations: Int = 0,
     val skippedTcpProbes: Int = 0
+)
+
+@Entity(
+    tableName = "assessment_sessions",
+    indices = [Index("siteId"), Index("approvedAt"), Index("scope"), Index("discoverySessionId")]
+)
+data class AssessmentSessionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val siteId: Long = SiteProfileIds.LEGACY,
+    val businessName: String,
+    val scope: String,
+    val approvedAt: Long,
+    val discoverySessionId: Long? = null,
+    val completedAt: Long? = null,
+    val status: String = "APPROVED"
 )
 
 @Entity(
@@ -69,6 +98,7 @@ data class DiscoveryObservationEntity(
 @Entity(
     tableName = "asset_changes",
     indices = [
+        Index("siteId"),
         Index("currentSessionId"),
         Index("detectedAt"),
         Index(value = ["currentSessionId", "baselineSessionId", "ipAddress", "port", "category"], unique = true)
@@ -76,6 +106,7 @@ data class DiscoveryObservationEntity(
 )
 data class AssetChangeEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val siteId: Long = SiteProfileIds.LEGACY,
     val currentSessionId: Long,
     /** 0 denotes baseline creation with no prior comparable session. */
     val baselineSessionId: Long = 0,
@@ -88,9 +119,9 @@ data class AssetChangeEntity(
     val acknowledged: Boolean = false
 )
 
-@Entity(tableName = "findings", indices = [Index("createdAt"), Index("type")])
+@Entity(tableName = "findings", indices = [Index("siteId"), Index("createdAt"), Index("type")])
 data class FindingEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0, val type: FindingType,
+    @PrimaryKey(autoGenerate = true) val id: Long = 0, val siteId: Long = SiteProfileIds.LEGACY, val type: FindingType,
     val severity: FindingSeverity, val title: String, val detail: String,
     val assetIp: String? = null, val evidence: String = "", val createdAt: Long,
     val resolved: Boolean = false
@@ -222,6 +253,25 @@ data class TelemetrySourceEntity(
  * verified identity.
  */
 @Entity(
+    tableName = "imported_inventory",
+    indices = [Index("siteId"), Index("importedAt"), Index("ipAddress"), Index(value = ["siteId", "batchId", "sourceRow"], unique = true)]
+)
+data class ImportedInventoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val siteId: Long = SiteProfileIds.LEGACY,
+    val batchId: String,
+    val provider: String,
+    val sourceRow: Int,
+    val ipAddress: String,
+    val declaredName: String? = null,
+    val declaredMac: String? = null,
+    val declaredStatus: String? = null,
+    val importedAt: Long,
+    val sourceMethod: String = "Operator-imported CSV",
+    val evidenceQuality: AuditEvidenceQuality = AuditEvidenceQuality.REPORTED
+)
+
+@Entity(
     tableName = "mdns_advertisements",
     indices = [Index("observedAt"), Index(value = ["discoverySessionId", "name", "serviceType", "host"], unique = true)]
 )
@@ -270,9 +320,19 @@ class Converters {
 
 @Dao
 interface SecurityDao {
+    @Query("SELECT * FROM site_profiles WHERE archivedAt IS NULL ORDER BY isLegacy DESC, displayName")
+    fun activeSiteProfiles(): Flow<List<SiteProfileEntity>>
+    @Query("SELECT * FROM site_profiles WHERE isLegacy = 1 LIMIT 1")
+    suspend fun legacySiteProfile(): SiteProfileEntity?
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun addSiteProfile(site: SiteProfileEntity): Long
+
     @Query("SELECT * FROM assets ORDER BY lastSeen DESC") fun assets(): Flow<List<AssetEntity>>
+    @Query("SELECT * FROM assets WHERE siteId = :siteId ORDER BY lastSeen DESC") fun assetsForSite(siteId: Long): Flow<List<AssetEntity>>
     @Query("SELECT * FROM assets") suspend fun assetList(): List<AssetEntity>
+    @Query("SELECT * FROM assets WHERE siteId = :siteId") suspend fun assetListForSite(siteId: Long): List<AssetEntity>
     @Query("SELECT * FROM assets WHERE ipAddress = :ip LIMIT 1") suspend fun asset(ip: String): AssetEntity?
+    @Query("SELECT * FROM assets WHERE siteId = :siteId AND ipAddress = :ip LIMIT 1") suspend fun assetForSite(siteId: Long, ip: String): AssetEntity?
     @Query("SELECT * FROM assets WHERE id = :id LIMIT 1") suspend fun assetById(id: Long): AssetEntity?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveAsset(asset: AssetEntity): Long
     @Query("UPDATE assets SET trusted = :trusted, userName = :name WHERE id = :id") suspend fun labelAsset(id: Long, trusted: Boolean, name: String?)
@@ -287,20 +347,54 @@ interface SecurityDao {
     @Insert suspend fun startSession(session: DiscoverySessionEntity): Long
     @Update suspend fun updateSession(session: DiscoverySessionEntity)
     @Query("SELECT * FROM discovery_sessions ORDER BY startedAt DESC") fun sessions(): Flow<List<DiscoverySessionEntity>>
+    @Query("SELECT * FROM discovery_sessions WHERE siteId = :siteId ORDER BY startedAt DESC") fun sessionsForSite(siteId: Long): Flow<List<DiscoverySessionEntity>>
     @Query("SELECT * FROM discovery_sessions WHERE id = :id LIMIT 1") suspend fun session(id: Long): DiscoverySessionEntity?
     @Query("SELECT * FROM discovery_sessions ORDER BY startedAt DESC LIMIT :limit") suspend fun sessionList(limit: Int = 50): List<DiscoverySessionEntity>
+    @Query("SELECT * FROM discovery_sessions WHERE siteId = :siteId ORDER BY startedAt DESC LIMIT :limit") suspend fun sessionListForSite(siteId: Long, limit: Int = 50): List<DiscoverySessionEntity>
+    @Insert suspend fun createAssessmentSession(session: AssessmentSessionEntity): Long
+    @Query("UPDATE assessment_sessions SET discoverySessionId = :discoverySessionId, completedAt = :completedAt, status = :status WHERE id = :id")
+    suspend fun completeAssessmentSession(id: Long, discoverySessionId: Long?, completedAt: Long, status: String)
+    @Query("SELECT * FROM assessment_sessions ORDER BY approvedAt DESC LIMIT :limit") suspend fun assessmentSessionList(limit: Int = 50): List<AssessmentSessionEntity>
+    @Query("SELECT * FROM assessment_sessions WHERE siteId = :siteId ORDER BY approvedAt DESC LIMIT :limit") suspend fun assessmentSessionListForSite(siteId: Long, limit: Int = 50): List<AssessmentSessionEntity>
+    @Query("SELECT * FROM assessment_sessions ORDER BY approvedAt DESC LIMIT :limit") fun assessmentSessions(limit: Int = 50): Flow<List<AssessmentSessionEntity>>
+    @Query("SELECT * FROM assessment_sessions WHERE siteId = :siteId ORDER BY approvedAt DESC LIMIT :limit") fun assessmentSessionsForSite(siteId: Long, limit: Int = 50): Flow<List<AssessmentSessionEntity>>
+    @Transaction suspend fun createAssessmentSessionWithAudit(session: AssessmentSessionEntity, audit: SecurityAuditEventEntity): Long {
+        val id = createAssessmentSession(session)
+        requireAuditInserted(audit.copy(sourceRecordId = id.toString(), correlationId = "assessment:" + id))
+        return id
+    }
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun addDiscoveryObservations(observations: List<DiscoveryObservationEntity>)
     @Query("SELECT * FROM discovery_observations WHERE sessionId = :sessionId ORDER BY ipAddress, port") suspend fun discoveryObservations(sessionId: Long): List<DiscoveryObservationEntity>
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addAssetChanges(changes: List<AssetChangeEntity>)
     @Query("SELECT * FROM asset_changes ORDER BY detectedAt DESC") fun assetChanges(): Flow<List<AssetChangeEntity>>
+    @Query("SELECT * FROM asset_changes WHERE siteId = :siteId ORDER BY detectedAt DESC") fun assetChangesForSite(siteId: Long): Flow<List<AssetChangeEntity>>
     @Query("SELECT * FROM asset_changes WHERE currentSessionId = :sessionId ORDER BY id") suspend fun assetChangesForSession(sessionId: Long): List<AssetChangeEntity>
     @Query("SELECT * FROM asset_changes ORDER BY detectedAt DESC") suspend fun assetChangeList(): List<AssetChangeEntity>
+    @Query("SELECT * FROM asset_changes WHERE siteId = :siteId ORDER BY detectedAt DESC") suspend fun assetChangeListForSite(siteId: Long): List<AssetChangeEntity>
     @Query("SELECT * FROM asset_changes WHERE acknowledged = 0 ORDER BY detectedAt DESC") fun unacknowledgedAssetChanges(): Flow<List<AssetChangeEntity>>
     @Query("UPDATE asset_changes SET acknowledged = 1 WHERE id = :id") suspend fun acknowledgeAssetChange(id: Long)
+    @Query("SELECT * FROM asset_changes WHERE id = :id LIMIT 1") suspend fun assetChange(id: Long): AssetChangeEntity?
+    @Transaction suspend fun acknowledgeAssetChangeWithAudit(id: Long, audit: SecurityAuditEventEntity): AuditedMutationResult {
+        val current = assetChange(id) ?: return AuditedMutationResult.MISSING
+        if (current.acknowledged) return AuditedMutationResult.NO_CHANGE
+        requireAuditInserted(audit.copy(sourceRecordId = id.toString(), discoverySessionId = current.currentSessionId, evidenceReference = "asset_change:" + id))
+        acknowledgeAssetChange(id)
+        return AuditedMutationResult.APPLIED
+    }
 
     @Query("SELECT * FROM findings WHERE resolved = 0 ORDER BY createdAt DESC LIMIT :limit") fun findings(limit: Int = 50): Flow<List<FindingEntity>>
+    @Query("SELECT * FROM findings WHERE siteId = :siteId AND resolved = 0 ORDER BY createdAt DESC LIMIT :limit") fun findingsForSite(siteId: Long, limit: Int = 50): Flow<List<FindingEntity>>
     @Query("SELECT * FROM findings WHERE resolved = 0 ORDER BY createdAt DESC LIMIT :limit") suspend fun findingList(limit: Int = 100): List<FindingEntity>
+    @Query("SELECT * FROM findings WHERE siteId = :siteId AND resolved = 0 ORDER BY createdAt DESC LIMIT :limit") suspend fun findingListForSite(siteId: Long, limit: Int = 100): List<FindingEntity>
     @Insert suspend fun addFinding(finding: FindingEntity): Long
+    @Query("SELECT * FROM findings WHERE id = :id LIMIT 1") suspend fun finding(id: Long): FindingEntity?
+    @Transaction suspend fun updateFindingResolvedWithAudit(id: Long, resolved: Boolean, audit: SecurityAuditEventEntity): AuditedMutationResult {
+        val current = finding(id) ?: return AuditedMutationResult.MISSING
+        if (current.resolved == resolved) return AuditedMutationResult.NO_CHANGE
+        requireAuditInserted(audit.copy(sourceRecordId = id.toString(), evidenceReference = "finding:" + id, details = "previous=" + current.resolved + ";new=" + resolved))
+        addFinding(current.copy(resolved = resolved))
+        return AuditedMutationResult.APPLIED
+    }
 
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addEvent(event: SecurityEventEntity): Long
     @Transaction suspend fun addAcceptedIdsEventWithAudit(event: SecurityEventEntity, finding: FindingEntity, audit: SecurityAuditEventEntity): Long {
@@ -335,6 +429,16 @@ interface SecurityDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveTelemetrySource(source: TelemetrySourceEntity)
     @Query("SELECT * FROM telemetry_sources WHERE id = 'suricata_https' LIMIT 1") fun telemetrySource(): Flow<TelemetrySourceEntity?>
     @Query("SELECT * FROM telemetry_sources WHERE id = 'suricata_https' LIMIT 1") suspend fun telemetrySourceNow(): TelemetrySourceEntity?
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addImportedInventory(rows: List<ImportedInventoryEntity>)
+    @Query("SELECT * FROM imported_inventory ORDER BY importedAt DESC, sourceRow") fun importedInventory(): Flow<List<ImportedInventoryEntity>>
+    @Query("SELECT * FROM imported_inventory WHERE siteId = :siteId ORDER BY importedAt DESC, sourceRow") fun importedInventoryForSite(siteId: Long): Flow<List<ImportedInventoryEntity>>
+    @Query("SELECT * FROM imported_inventory ORDER BY importedAt DESC, sourceRow") suspend fun importedInventoryList(): List<ImportedInventoryEntity>
+    @Query("SELECT * FROM imported_inventory WHERE siteId = :siteId ORDER BY importedAt DESC, sourceRow") suspend fun importedInventoryListForSite(siteId: Long): List<ImportedInventoryEntity>
+    @Transaction suspend fun addImportedInventoryWithAudit(rows: List<ImportedInventoryEntity>, audit: SecurityAuditEventEntity) {
+        require(rows.isNotEmpty())
+        requireAuditInserted(audit)
+        addImportedInventory(rows)
+    }
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addMdnsAdvertisements(advertisements: List<MdnsAdvertisementEntity>)
     @Query("SELECT * FROM mdns_advertisements WHERE discoverySessionId = :sessionId ORDER BY name") suspend fun mdnsForSession(sessionId: Long): List<MdnsAdvertisementEntity>
     @Query("SELECT * FROM mdns_advertisements ORDER BY observedAt DESC LIMIT :limit") fun mdnsAdvertisements(limit: Int = 100): Flow<List<MdnsAdvertisementEntity>>
@@ -369,6 +473,7 @@ interface SecurityDao {
     @Query("SELECT * FROM smart_alerts WHERE id = :id LIMIT 1") suspend fun smartAlert(id: Long): SmartAlertEntity?
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addSmartAlerts(alerts: List<SmartAlertEntity>)
     @Query("UPDATE smart_alerts SET acknowledged = 1 WHERE id = :id") suspend fun acknowledgeSmartAlert(id: Long)
+    @Query("UPDATE smart_alerts SET notifiedAt = :at WHERE id = :id") suspend fun markSmartAlertNotified(id: Long, at: Long)
     @Transaction suspend fun acknowledgeSmartAlertWithAudit(id: Long, audit: SecurityAuditEventEntity): AuditedMutationResult {
         val alert = smartAlert(id) ?: return AuditedMutationResult.MISSING
         if (alert.acknowledged) return AuditedMutationResult.NO_CHANGE
@@ -397,7 +502,7 @@ interface SecurityDao {
     @Query("SELECT MAX(lastSeen) FROM assets") suspend fun lastObservation(): Long?
 }
 
-@Database(entities = [AssetEntity::class, DiscoverySessionEntity::class, DiscoveryObservationEntity::class, AssetChangeEntity::class, FindingEntity::class, SecurityEventEntity::class, IncidentEntity::class, IncidentHistoryEntity::class, AnalystSessionEntity::class, AnalystMessageEntity::class, SecurityAuditEventEntity::class, SmartAlertEntity::class, SecurityControlAttestationEntity::class, SecurityPostureSnapshotEntity::class, TelemetrySourceEntity::class, MdnsAdvertisementEntity::class], version = 11, exportSchema = true)
+@Database(entities = [SiteProfileEntity::class, AssetEntity::class, DiscoverySessionEntity::class, AssessmentSessionEntity::class, DiscoveryObservationEntity::class, AssetChangeEntity::class, FindingEntity::class, SecurityEventEntity::class, IncidentEntity::class, IncidentHistoryEntity::class, AnalystSessionEntity::class, AnalystMessageEntity::class, SecurityAuditEventEntity::class, SmartAlertEntity::class, SecurityControlAttestationEntity::class, SecurityPostureSnapshotEntity::class, TelemetrySourceEntity::class, MdnsAdvertisementEntity::class, ImportedInventoryEntity::class], version = 15, exportSchema = true)
 @TypeConverters(Converters::class)
 abstract class SecurityDatabase : RoomDatabase() {
     abstract fun securityDao(): SecurityDao
@@ -500,12 +605,59 @@ abstract class SecurityDatabase : RoomDatabase() {
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_mdns_advertisements_discoverySessionId_name_serviceType_host ON mdns_advertisements (discoverySessionId, name, serviceType, host)")
             }
         }
+        internal val migration11To12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS assessment_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, businessName TEXT NOT NULL, scope TEXT NOT NULL, approvedAt INTEGER NOT NULL, discoverySessionId INTEGER, completedAt INTEGER, status TEXT NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_assessment_sessions_approvedAt ON assessment_sessions (approvedAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_assessment_sessions_scope ON assessment_sessions (scope)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_assessment_sessions_discoverySessionId ON assessment_sessions (discoverySessionId)")
+            }
+        }
+        internal val migration12To13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS imported_inventory (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, batchId TEXT NOT NULL, provider TEXT NOT NULL, sourceRow INTEGER NOT NULL, ipAddress TEXT NOT NULL, declaredName TEXT, declaredMac TEXT, declaredStatus TEXT, importedAt INTEGER NOT NULL, sourceMethod TEXT NOT NULL, evidenceQuality TEXT NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_imported_inventory_importedAt ON imported_inventory (importedAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_imported_inventory_ipAddress ON imported_inventory (ipAddress)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_imported_inventory_batchId_sourceRow ON imported_inventory (batchId, sourceRow)")
+            }
+        }
+        internal val migration13To14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS site_profiles (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, displayName TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, archivedAt INTEGER, isLegacy INTEGER NOT NULL)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_site_profiles_displayName ON site_profiles (displayName)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_site_profiles_updatedAt ON site_profiles (updatedAt)")
+                db.execSQL("INSERT OR IGNORE INTO site_profiles (id, displayName, createdAt, updatedAt, archivedAt, isLegacy) VALUES (1, 'Legacy local site', 0, 0, NULL, 1)")
+            }
+        }
+        internal val migration14To15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE assets_new (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, siteId INTEGER NOT NULL, ipAddress TEXT NOT NULL, hostname TEXT, macAddress TEXT, classification TEXT, firstSeen INTEGER NOT NULL, lastSeen INTEGER NOT NULL, status TEXT NOT NULL, services TEXT NOT NULL, userName TEXT, trusted INTEGER NOT NULL, discoveryMethod TEXT NOT NULL, confidence INTEGER NOT NULL, missingObservations INTEGER NOT NULL, lastDiscoveryScope TEXT NOT NULL)")
+                db.execSQL("INSERT INTO assets_new (id, siteId, ipAddress, hostname, macAddress, classification, firstSeen, lastSeen, status, services, userName, trusted, discoveryMethod, confidence, missingObservations, lastDiscoveryScope) SELECT id, 1, ipAddress, hostname, macAddress, classification, firstSeen, lastSeen, status, services, userName, trusted, discoveryMethod, confidence, missingObservations, lastDiscoveryScope FROM assets")
+                db.execSQL("DROP TABLE assets")
+                db.execSQL("ALTER TABLE assets_new RENAME TO assets")
+                db.execSQL("CREATE INDEX index_assets_siteId ON assets (siteId)")
+                db.execSQL("CREATE UNIQUE INDEX index_assets_siteId_ipAddress ON assets (siteId, ipAddress)")
+                db.execSQL("ALTER TABLE discovery_sessions ADD COLUMN siteId INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("CREATE INDEX index_discovery_sessions_siteId ON discovery_sessions (siteId)")
+                db.execSQL("ALTER TABLE assessment_sessions ADD COLUMN siteId INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("CREATE INDEX index_assessment_sessions_siteId ON assessment_sessions (siteId)")
+                db.execSQL("ALTER TABLE asset_changes ADD COLUMN siteId INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("CREATE INDEX index_asset_changes_siteId ON asset_changes (siteId)")
+                db.execSQL("ALTER TABLE findings ADD COLUMN siteId INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("CREATE INDEX index_findings_siteId ON findings (siteId)")
+                db.execSQL("ALTER TABLE imported_inventory ADD COLUMN siteId INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("DROP INDEX index_imported_inventory_batchId_sourceRow")
+                db.execSQL("CREATE INDEX index_imported_inventory_siteId ON imported_inventory (siteId)")
+                db.execSQL("CREATE UNIQUE INDEX index_imported_inventory_siteId_batchId_sourceRow ON imported_inventory (siteId, batchId, sourceRow)")
+            }
+        }
         @Volatile private var instance: SecurityDatabase? = null
         fun get(context: Context): SecurityDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, SecurityDatabase::class.java, "cyberguard.db")
-                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11)
+                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7, migration7To8, migration8To9, migration9To10, migration10To11, migration11To12, migration12To13, migration13To14, migration14To15)
                 .build()
                 .also { instance = it }
         }
+
     }
 }

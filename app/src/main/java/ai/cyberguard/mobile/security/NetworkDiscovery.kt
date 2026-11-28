@@ -36,7 +36,8 @@ class NetworkDiscovery(
     private val dao: SecurityDao,
     private val probe: suspend (String, Int) -> Boolean = { host, port -> tcpProbe(host, port) },
     private val hostProvider: (String) -> List<String> = { NetworkScopeValidator.hosts(it) },
-    private val arpTable: () -> Map<String, String> = { ArpTable.read() }
+    private val arpTable: () -> Map<String, String> = { ArpTable.read() },
+    private val siteId: Long = SiteProfileIds.LEGACY
 ) {
     private val ports = listOf(22 to "ssh", 80 to "http", 443 to "https", 445 to "smb")
     private val discoveryMethod = "Approved bounded TCP check"
@@ -53,6 +54,7 @@ class NetworkDiscovery(
         return try {
             sessionId = dao.startSession(
                 DiscoverySessionEntity(
+                    siteId = siteId,
                     scope = scope,
                     startedAt = started,
                     scanPolicy = policyFingerprint,
@@ -79,7 +81,7 @@ class NetworkDiscovery(
             val positiveEndpoints = allObservations.asSequence()
                 .filter { it.attempted && it.positivelyObserved }
                 .mapTo(mutableSetOf()) { it.ipAddress }
-            val previous = dao.assetList().associateBy { it.ipAddress }
+            val previous = dao.assetListForSite(siteId).associateBy { it.ipAddress }
             var newAssets = 0
             var serviceChanges = 0
 
@@ -93,7 +95,7 @@ class NetworkDiscovery(
                 // Reverse DNS is deliberately deferred: it must not delay or determine discovery coverage.
                 val (mac, vendor) = NetworkContextEnrichment.enrichAsset(ip, old?.macAddress, old?.classification, arp)
                 val saved = AssetEntity(
-                    id = old?.id ?: 0, ipAddress = ip, hostname = old?.hostname,
+                    id = old?.id ?: 0, siteId = siteId, ipAddress = ip, hostname = old?.hostname,
                     macAddress = mac, classification = vendor,
                     firstSeen = old?.firstSeen ?: started, lastSeen = started,
                     status = AssetStatus.REACHABLE, services = services.joinToString(","),
@@ -105,19 +107,19 @@ class NetworkDiscovery(
                 when {
                     old == null -> {
                         newAssets++
-                        dao.addFinding(FindingEntity(type = FindingType.NEW_DEVICE, severity = FindingSeverity.INFO,
+                        dao.addFinding(FindingEntity(siteId = siteId, type = FindingType.NEW_DEVICE, severity = FindingSeverity.INFO,
                             title = "New reachable device observed",
                             detail = "Observed " + ip + " via " + services.joinToString() + ". Verify ownership before trusting.",
                             assetIp = ip, createdAt = started))
                     }
                     old.status == AssetStatus.NOT_OBSERVED -> dao.addFinding(FindingEntity(
-                        type = FindingType.REAPPEARED_DEVICE, severity = FindingSeverity.INFO,
+                        siteId = siteId, type = FindingType.REAPPEARED_DEVICE, severity = FindingSeverity.INFO,
                         title = "Previously unobserved device reappeared",
                         detail = ip + " responded to bounded checks again. This is a reachability observation, not identity proof.",
                         assetIp = ip, createdAt = started))
                     old.services != saved.services -> {
                         serviceChanges++
-                        dao.addFinding(FindingEntity(type = FindingType.SERVICE_CHANGE, severity = FindingSeverity.LOW,
+                        dao.addFinding(FindingEntity(siteId = siteId, type = FindingType.SERVICE_CHANGE, severity = FindingSeverity.LOW,
                             title = "Reachable service change",
                             detail = ip + ": " + old.services.ifBlank { "none" } + " → " + saved.services,
                             assetIp = ip, createdAt = started))
@@ -132,7 +134,7 @@ class NetworkDiscovery(
                     dao.saveAsset(missedAsset)
                     if (AssetObservationPolicy.isNewMissingCandidate(missedAsset)) {
                         missing++
-                        dao.addFinding(FindingEntity(type = FindingType.MISSING_DEVICE, severity = FindingSeverity.LOW,
+                        dao.addFinding(FindingEntity(siteId = siteId, type = FindingType.MISSING_DEVICE, severity = FindingSeverity.LOW,
                             title = "Device repeatedly not observed",
                             detail = old.ipAddress + " did not answer two consecutive bounded checks. This is not proof it disconnected.",
                             assetIp = old.ipAddress, createdAt = started))
@@ -208,7 +210,7 @@ class NetworkDiscovery(
     ): DiscoverySessionEntity {
         val attempted = records.count { it.attempted }
         return DiscoverySessionEntity(
-            id = id, scope = scope, startedAt = started, completedAt = completedAt, status = status,
+            id = id, siteId = siteId, scope = scope, startedAt = started, completedAt = completedAt, status = status,
             checkedHosts = candidates, reachableHosts = reachable, newAssets = newAssets,
             serviceChanges = serviceChanges, missingCandidates = missing, error = error,
             scanPolicy = policyFingerprint, observationsComplete = status == DiscoveryStatus.COMPLETED,
@@ -221,14 +223,14 @@ class NetworkDiscovery(
     }
 
     private suspend fun persistChanges(completed: DiscoverySessionEntity): Int {
-        val sessions = dao.sessionList()
+        val sessions = dao.sessionListForSite(siteId)
         val baseline = sessions.asSequence().filter { it.id != completed.id }.firstOrNull {
             it.status == DiscoveryStatus.COMPLETED && it.scope == completed.scope &&
                 it.observationsComplete && it.scanPolicy == completed.scanPolicy &&
                 it.discoveryMethod == completed.discoveryMethod
         }
         if (baseline == null) {
-            dao.addAssetChanges(listOf(AssetChangeEntity(currentSessionId = completed.id, ipAddress = completed.scope,
+            dao.addAssetChanges(listOf(AssetChangeEntity(siteId = siteId, currentSessionId = completed.id, ipAddress = completed.scope,
                 category = AssetChangeCategory.BASELINE_CREATED, detectedAt = completed.completedAt ?: completed.startedAt,
                 explanation = "Baseline created from a completed authorised TCP check. A further comparable check is required to identify changes.")))
             return 0
@@ -245,7 +247,7 @@ class NetworkDiscovery(
             DiscoverySnapshot(completed, dao.discoveryObservations(completed.id)),
             earlierEndpoints
         )
-        dao.addAssetChanges(changes)
+        dao.addAssetChanges(changes.map { it.copy(siteId = siteId) })
         return changes.size
     }
 

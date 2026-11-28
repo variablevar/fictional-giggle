@@ -26,7 +26,7 @@ class DedicatedMonitoringServiceTest {
         val prefs = context.getSharedPreferences("cg_local_events", android.content.Context.MODE_PRIVATE)
         savedPrefs = prefs.all.toMap()
         scans.set(0)
-        DedicatedMonitoringService.scanRunner = { scans.incrementAndGet(); Unit }
+        DedicatedMonitoringService.scanRunner = { scans.incrementAndGet(); null }
         DedicatedMonitoringService.intervalOverrideMillis = 300L
     }
 
