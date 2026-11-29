@@ -132,6 +132,7 @@ class DedicatedMonitoringService : Service() {
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("CyberGuard dedicated monitoring")
             .setContentText(text)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentIntent(openIntent)
             .addAction(0, "Stop monitoring", stopIntent)
             .setOngoing(true)

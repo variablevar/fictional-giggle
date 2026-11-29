@@ -30,7 +30,9 @@ Latest verification (Sprint 8 evidence retention, 2026-11-28): `:app:testDebugUn
 
 - Sprint 6 network map (2026-11-28): a logical map screen built from CyberGuard's own records only — the handset's Wi-Fi attachment (IP/SSID/gateway) and the active site's recorded assets, sorted numerically, with operator-name/hostname label precedence and no fabricated vendor, OS, or topology. The screen states plainly that it is not a measured topology. `security/NetworkMapModel.kt` is pure and JVM-tested; the screen itself has no dedicated Compose test yet.
 
-Latest verification (Sprint 6 network map, 2026-11-28): `:app:testDebugUnitTest` **150 passed, 0 failed** (30 suites), `:app:assembleDebug` exit 0, `:app:lintDebug` exit 0. **Full `:app:connectedDebugAndroidTest` on Sony SOG06/Android 14 passed 40/40.** Huawei FIG-LX1/API 28 re-verification remains pending.
+- Sprint 9 release hardening (2026-11-29): lock-screen notification content minimised — alert and dedicated-monitoring notifications use `VISIBILITY_PRIVATE`, so assessment content stays behind the lock screen. The dead `SuricataHttpsConnector` (unused HTTPS client + credential store with no call site) was removed per the deferred-integration rule, together with the `androidx.security:security-crypto` dependency it was the only consumer of; the `telemetry_sources` table and posture input are unaffected. Release builds now run R8 (`isMinifyEnabled` + `isShrinkResources`): unsigned release APK 2,197,332 bytes (~2.1 MiB) vs debug 17,945,194 bytes (~17.1 MiB). Version bumped to `0.3.0` (versionCode 3). Release signing/keystore and an on-device release smoke test remain owner decisions; notification permission is only requested from the Settings explanation card, never at cold start.
+
+Latest verification (Sprint 9 hardening, 2026-11-29): `:app:testDebugUnitTest` **150 passed, 0 failed** (30 suites), `:app:assembleDebug` exit 0, `:app:lintDebug` exit 0, `:app:assembleRelease` exit 0 (first R8 release build).
 
 Latest verification: `:app:testDebugUnitTest` passed after schema v15. Focused `:app:connectedDebugAndroidTest` on Sony SOG06/Android 14 passed **1/1** for `SiteScopedAssetMigrationTest` (v14→v15 asset preservation and same-IP separation by site). The earlier full Sony suite passed 29/29 after schema v13; full-suite rerun and Huawei FIG-LX1/API 28 re-verification remain pending.
 
@@ -53,7 +55,7 @@ Latest verification (monitoring site binding, 2026-11-28): `:app:testDebugUnitTe
 
 - compileSdk 35, targetSdk 35, minSdk 26 (covers FIG-LX1 API 28). No ABI filter (all supported ABIs; only androidx native libs are packaged).
 - Manifest permissions: `INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`. `DedicatedMonitoringService` (dataSync FGS) registered; no receivers.
-- `allowBackup=false`, cleartext traffic disabled. Telemetry pairing token (when that feature is wired) uses EncryptedSharedPreferences.
+- `allowBackup=false`, cleartext traffic disabled.
 
 ## 4. Room database and migration state
 
@@ -87,7 +89,7 @@ Latest verification (monitoring site binding, 2026-11-28): `:app:testDebugUnitTe
 | Audit timeline screen | IMPLEMENTED (local + full device suite 2026-11-28) | `CyberGuardApp.kt` AuditScreen — literal-text search, category filter, 50-row paging via `AuditQueryPolicy` + filtered `auditTimeline` DAO query |
 | Audit hash chain | VERIFIED_WORKING (2026-11-20) | `addChainedAuditEvent`; device tests verify linkage/recomputation |
 | Scheduled monitoring (WorkManager, 15 min best-effort, retry cap 3, cancellation-safe, legacy self-termination, enabled flag, last-success/failure status, Settings toggle) | VERIFIED_WORKING (2026-11-21) | `monitoring/MonitoringWorker.kt`, `MonitoringAttemptPolicyTest` |
-| Notifications | PARTIALLY_IMPLEMENTED | `FindingNotifier.kt` — one channel, random IDs, no tap-to-evidence, no cooldown/quiet hours/sound options; permission requested at cold start without rationale |
+| Notifications | IMPLEMENTED (2026-11-28; lock-screen minimisation 2026-11-29) | `FindingNotifier.kt`/severity channels, cooldown, quiet hours, tap-to-evidence, sound/vibration options, `VISIBILITY_PRIVATE`; permission requested only from the Settings explanation card |
 | Connectivity events (disconnect/restore, transport change incl. mobile fallback, internet validation loss/restore; proper raw→pending→committed state machine, monotonic deadlines, cancellable-delay confirmation, flap-safe handoffs, chained audit persistence with replay-safe sequence keys) | VERIFIED_WORKING (2026-11-24) | `monitoring/ConnectivityStateMachine.kt` (16 JVM tests), `ConnectivityEventRecorder.kt` + `ConnectivityEventMonitor.kt` (4 device tests), audit categories; process-lifetime only |
 | Monitoring state machine (STOPPED/STARTING/ACTIVE/DEGRADED/PAUSED/NETWORK_UNAVAILABLE/ERROR + mode NONE/SCHEDULED/DEDICATED, persisted, shown in Dashboard/Settings) | VERIFIED_WORKING (2026-11-24) | `monitoring/MonitoringStatusStore.kt`, `MonitoringStatusReducer` (7 JVM tests), worker/service updates |
 | Dedicated monitoring — Mode B foreground service (dataSync, persistent notification + Stop, PAUSED when offline, bounded 15–60 min interval, no wakelocks, scan coordination shared with WorkManager, modes exclusive, bound to one explicit site via `MonitoringSiteBinding`) | VERIFIED_WORKING (2026-11-24; site binding 2026-11-28 local verification, device run pending) | `monitoring/DedicatedMonitoringService.kt`, manifest FGS + type permissions, device test `DedicatedMonitoringServiceTest` |
@@ -101,7 +103,7 @@ Latest verification (monitoring site binding, 2026-11-28): `:app:testDebugUnitTe
 | Local network context (SSID/gateway/DNS/own IP + suggested scope chip on the Scan screen) | VERIFIED_WORKING (Sony SOG06, Android 14, 2026-11-27; FIG-LX1 re-run pending) | `monitoring/LocalNetworkContextProvider.kt` |
 | mDNS advertisements kept OUT of TCP observation tables | DESIGN | prevents false service-change churn in comparability |
 | Router/AP inventory CSV import | IMPLEMENTED (local build/unit verification) | Preview/validation, schema v13 persistence, batch and row provenance, separate observation source; no credentials or direct provider API |
-| `SuricataHttpsConnector` | INTERFACE_ONLY (dead code) | no call site; no pairing UI |
+| `SuricataHttpsConnector` | REMOVED (2026-11-29) | unused HTTPS client + credential store deleted with the deferred-integration rule; rebuild from the provider contract if a reviewed integration is chosen |
 | CSV/JSONL export | IMPLEMENTED (local build/unit verification) | Deliberate Android share flow, export-preparation audit, and separate imported-inventory provenance |
 | Guided device naming ("Name your devices" — plain-English cards with vendor/service hints, audited name+trust via `labelAssetWithAudit`, entries from results screen and inventory) | VERIFIED_WORKING (build/unit; device run pending — phone disconnected) | `GuidedNamingContent` + `CyberGuardViewModel.nameAsset` (DEVICE_RENAMED audit), 4 Compose tests written |
 | Plain-English operator UX (one-tap "Check my business network" with auto-suggested range, plain consent with named network, plain results summary, coverage note in business language, technical detail behind Advanced) | VERIFIED_WORKING (Sony SOG06, 2026-11-27) | `security/PlainEnglishPresenter.kt` (7 JVM tests) + results/scan screens |
@@ -129,8 +131,7 @@ All P0 audit-integrity defects from Sprint 1 are **closed and device-verified** 
 ## 10. Security and privacy risks
 
 - Hash chain detects local modification/reordering but is not tamper-proof against full device compromise (documented in-app and in code).
-- Notification content is not yet minimised for lock-screen privacy.
-- `telemetry_secrets` uses EncryptedSharedPreferences (good) but the connector is unused; pairing UI absent.
+- Notification content is minimised for lock-screen privacy (`VISIBILITY_PRIVATE` on alert and monitoring notifications, 2026-11-29).
 - No root-only or privileged APIs used anywhere; no unauthorised scan paths found — scope validation is enforced before any socket attempt.
 
 ## 11. Roadmap (confirmed order)
@@ -139,7 +140,7 @@ All P0 audit-integrity defects from Sprint 1 are **closed and device-verified** 
 2. ~~Sprint 4: notification system (channels, cooldowns, quiet hours, tap-to-evidence, sound) + alerts from background scans~~ — done 2026-11-28 (Phase 1 notification foundation).
 3. ~~Sprint 5–6: mDNS/SSDP providers, network map~~ — mDNS/DNS-SD done (Sprint 5); SSDP done 2026-11-28; network map done 2026-11-28.
 4. ~~Sprint 7–8: audit search/filter/pagination, CSV/JSONL export, retention~~ — audit timeline done 2026-11-28 (Sprint 7); bounded evidence retention done 2026-11-28 (Sprint 8); export delivered in the Phase 2/3 work.
-5. Sprint 9: release hardening — **next**.
+5. ~~Sprint 9: release hardening~~ — done 2026-11-29 (lock-screen privacy, dead-connector removal, R8 release build, version 0.3.0). Remaining: release signing/keystore decision, on-device release smoke, Huawei FIG-LX1/API 28 re-verification, consultant field trials.
 
 ### Sprint 3B operational notes (verified 2026-11-24)
 

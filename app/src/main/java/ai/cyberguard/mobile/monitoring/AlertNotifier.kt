@@ -127,6 +127,9 @@ object AlertNotifier {
                     .setSmallIcon(android.R.drawable.stat_notify_error)
                     .setContentTitle(title)
                     .setContentText(text)
+                    // Assessment content stays behind the lock screen; only the
+                    // generic alert indication is visible when the device is locked.
+                    .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(text + "\nEvidence: " + alert.evidenceReference))
                     .setContentIntent(openIntent)
                     .setAutoCancel(true)
