@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -70,6 +71,7 @@ class DiscoveryResultsScreenTest {
         compose.onNodeWithText("1 still need naming so you know what they are", substring = true).assertIsDisplayed()
         compose.onNodeWithTag("discovery_results_summary").assertIsDisplayed()
         compose.onNodeWithText("Coverage recorded · comparable with future complete checks", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("discovery_results_list").performScrollToNode(hasTestTag("endpoint_192.168.1.10"))
         compose.onNodeWithTag("endpoint_192.168.1.10").assertIsDisplayed()
         compose.onNodeWithTag("discovery_results_list").performScrollToNode(hasTestTag("endpoint_192.168.1.20"))
         compose.onNodeWithTag("endpoint_192.168.1.20").assertIsDisplayed()
@@ -91,6 +93,7 @@ class DiscoveryResultsScreenTest {
                     OwnershipReviewState.UNKNOWN, SecurityAttentionState.INSUFFICIENT_EVIDENCE, false)
             )))
         compose.onNodeWithText("Partial or failed check — coverage is incomplete", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("discovery_results_list").performScrollToNode(hasTestTag("endpoint_192.168.1.30"))
         compose.onNodeWithText("Current security flags: insufficient evidence", substring = true).assertIsDisplayed()
     }
 
@@ -105,7 +108,9 @@ class DiscoveryResultsScreenTest {
 
     @Test fun emptyEndpointsShowHonestEmptyState() {
         show(results(endpoints = emptyList()))
+        compose.onNodeWithTag("discovery_results_list").performScrollToNode(hasText("No positive endpoint responses", substring = true))
         compose.onNodeWithText("No positive endpoint responses", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("does not prove the network has no connected devices", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("discovery_results_list").performScrollToNode(hasText("does not prove the network has no connected devices", substring = true))
+        compose.onNodeWithText("does not prove the network has no connected devices", substring = true).fetchSemanticsNode()
     }
 }
