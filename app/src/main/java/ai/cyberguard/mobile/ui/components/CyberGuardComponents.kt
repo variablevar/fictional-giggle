@@ -7,9 +7,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -115,11 +119,72 @@ private val SmallShape = RoundedCornerShape(CyberGuardSpacing.smallRadius)
     }
 }
 
+@Composable fun PrimaryActionCard(title: String, detail: String, buttonLabel: String, onClick: () -> Unit) {
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.elevatedCardColors(containerColor = Elevated),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp)
+    ) {
+        Column(
+            Modifier.padding(CyberGuardSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)
+        ) {
+            Text(title, style = MaterialTheme.typography.headlineSmall)
+            Text(detail, color = SecondaryText, style = MaterialTheme.typography.bodyMedium)
+            Button(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+                Text(buttonLabel)
+                Spacer(Modifier.width(CyberGuardSpacing.xs))
+                Icon(Icons.Default.ArrowForward, contentDescription = null)
+            }
+        }
+    }
+}
+
+@Composable fun PlainLanguageEvidenceCard(
+    meaning: String,
+    reason: String,
+    nextStep: String,
+    limitation: String,
+    modifier: Modifier = Modifier,
+    technicalDetail: String? = null
+) {
+    var expanded by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    ElevatedCard(modifier.fillMaxWidth(), shape = CardShape, colors = CardDefaults.elevatedCardColors(containerColor = Elevated)) {
+        Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Info, contentDescription = null, tint = Cyan, modifier = Modifier.size(CyberGuardSpacing.icon))
+                Text(meaning, style = MaterialTheme.typography.titleSmall)
+            }
+            Text(reason, color = SecondaryText, style = MaterialTheme.typography.bodyMedium)
+            Text(nextStep, style = MaterialTheme.typography.bodyMedium)
+            Text(limitation, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            technicalDetail?.let { detail ->
+                TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues()) {
+                    Text(if (expanded) "Hide technical details" else "Technical details")
+                }
+                if (expanded) Text(detail, color = Cyan, fontFamily = TechnicalFont, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
 @Composable fun QuickActionCard(title: String, subtitle: String, onClick: () -> Unit) {
-    OutlinedCard(Modifier.fillMaxWidth().clickable(onClick = onClick), shape = CardShape, colors = CardDefaults.outlinedCardColors(containerColor = Surface)) {
-        Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(subtitle, color = SecondaryText, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    OutlinedCard(
+        Modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = CardShape,
+        colors = CardDefaults.outlinedCardColors(containerColor = Surface)
+    ) {
+        Row(
+            Modifier.padding(CyberGuardSpacing.card),
+            horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(subtitle, color = SecondaryText, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.Default.ArrowForward, contentDescription = title, tint = SecondaryText)
         }
     }
 }

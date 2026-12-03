@@ -65,7 +65,7 @@ private val destinations = listOf(
     LaunchedEffect(openSmartAlertId, openSmartAlertNonce) {
         openSmartAlertId?.let { alertId -> nav.navigate("smart_alert/" + alertId) { launchSingleTop = true } }
     }
-    Scaffold(
+    Scaffo-*ld(
         topBar = { CenterAlignedTopAppBar(title = { Text("CYBERGUARD AI", fontWeight = FontWeight.Bold, color = Cyan) }, actions = { IconButton(onClick = { viewModel.openAnalyst(); nav.navigate("analyst") }) { Icon(Icons.Default.Chat, "Security Investigation") }; IconButton(onClick = { nav.navigate("settings") { launchSingleTop = true } }) { Icon(Icons.Default.Settings, "Settings") } }) },
         bottomBar = { NavigationBar(containerColor = Surface) { destinations.forEach { item ->
             val selected = nav.currentBackStackEntryAsState().value?.destination?.route == item.route
@@ -104,13 +104,22 @@ private val destinations = listOf(
 
 @Composable private fun DashboardScreen(state: ai.cyberguard.mobile.ui.viewmodel.SecurityUiState, nav: NavHostController, importLogs: () -> Unit, siteName: String?, connectivity: String?, engine: String?, onlineCount: Int, onShare: () -> Unit) {
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.md)) {
-        item { Text(state.businessName, color = SecondaryText, style = MaterialTheme.typography.titleSmall) }
-        siteName?.let { item { Text("Client site: " + it, color = SecondaryText, style = MaterialTheme.typography.bodySmall) } }
+        item { Text("BUSINESS SECURITY", color = Cyan, style = MaterialTheme.typography.labelSmall) }
+        item { Text(siteName ?: state.businessName, style = MaterialTheme.typography.headlineSmall) }
+        item { Text("A clear view of this site's approved checks and items that need review.", color = SecondaryText, style = MaterialTheme.typography.bodyMedium) }
         item { MonitoringStatusCard(state.scanning, state.lastScan, connectivity, engine) }
-        item { SectionHeader("Security overview") }
+        item {
+            PrimaryActionCard(
+                title = if (state.scanning) "Your network check is running" else "Check this business network",
+                detail = if (state.scanning) "CyberGuard is completing the approved check. You can review results when it finishes." else "Review the approved private network range before CyberGuard checks it. Nothing runs until you authorise it.",
+                buttonLabel = if (state.scanning) "View check status" else "Review and start check",
+                onClick = { nav.navigate("discovery") }
+            )
+        }
+        item { SectionHeader("At a glance") }
         item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
-            CyberGuardMetricCard("Online in latest check", onlineCount.toString(), Cyan, Modifier.weight(1f)) { nav.navigate("devices") }
-            CyberGuardMetricCard("New devices", state.findings.count { it.type == FindingType.NEW_DEVICE }.toString(), Amber, Modifier.weight(1f)) { nav.navigate("incidents") }
+            CyberGuardMetricCard("Answered latest check", onlineCount.toString(), Cyan, Modifier.weight(1f)) { nav.navigate("devices") }
+            CyberGuardMetricCard("Devices to review", state.findings.count { it.type == FindingType.NEW_DEVICE }.toString(), Amber, Modifier.weight(1f)) { nav.navigate("incidents") }
         } }
         item { Text(state.assets.size.toString() + " recorded asset(s) retained in the local inventory for record-keeping; the count above shows only endpoints that responded in the latest completed check.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
         item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
