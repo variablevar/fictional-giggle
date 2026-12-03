@@ -849,20 +849,50 @@ private val destinations = listOf(
 }
 
 @Composable private fun ImportedInventoryScreen(viewModel: CyberGuardViewModel, nav: NavHostController) {
-    val inventory by viewModel.importedInventory.collectAsStateWithLifecycle()
-    val localState by viewModel.uiState.collectAsStateWithLifecycle()
-    val observedIps = remember(localState.assets) { localState.assets.mapTo(mutableSetOf()) { it.ipAddress } }
+    val reconciliation by viewModel.inventoryReconciliation.collectAsStateWithLifecycle()
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
         item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
         item { SectionHeader("Imported provider inventory") }
         item { Text("Provider-declared inventory is separate evidence. It does not prove physical identity, alter asset trust, or overwrite handset observations.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
-        if (inventory.isEmpty()) item { EmptyState("No imported inventory", "Validate and explicitly save a router/AP CSV preview first.") }
-        else items(inventory, key = { it.id }) { row -> ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card)) {
-            Text(row.ipAddress, fontFamily = TechnicalFont, style = MaterialTheme.typography.titleSmall)
-            Text((row.declaredName ?: "Unnamed provider record") + " · " + (row.declaredStatus ?: "status not supplied"), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
-            Text(row.provider + " · batch " + row.batchId.take(8) + " · CSV row " + row.sourceRow, color = SecondaryText, style = MaterialTheme.typography.labelSmall)
-            Text(if (row.ipAddress in observedIps) "A local handset observation also uses this IP. This is an address comparison, not proof of the same device." else "No retained local handset observation currently uses this IP.", color = if (row.ipAddress in observedIps) Amber else SecondaryText, style = MaterialTheme.typography.labelSmall)
-        } } }
+        if (reconciliation.matches.isEmpty() && reconciliation.providerOnly.isEmpty()) {
+            item { EmptyState("No imported inventory", "Validate and explicitly save a router/AP CSV preview first.") }
+        } else {
+            item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
+                Text(
+                    reconciliation.matches.size.toString() + " address match(es) · " +
+                        reconciliation.providerOnly.size.toString() + " provider-only row(s) · " +
+                        reconciliation.handsetOnly.size.toString() + " handset-only record(s)",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text("Matches use exact IPv4 equality only. They are address comparisons, never proof that records describe the same device.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            } } }
+            if (reconciliation.matches.isNotEmpty()) {
+                item { SectionHeader("Matched addresses") }
+                items(reconciliation.matches, key = { "match_" + it.row.id }) { match -> ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
+                    Text(match.row.ipAddress, fontFamily = TechnicalFont, style = MaterialTheme.typography.titleSmall)
+                    Text("Provider: " + (match.row.declaredName ?: "unnamed") + " · " + (match.row.declaredStatus ?: "status not supplied") + " · " + match.row.provider + " · CSV row " + match.row.sourceRow, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                    Text("Handset record: " + (match.handsetAsset.userName ?: match.handsetAsset.hostname ?: "unnamed") + " · " + (if (match.handsetAsset.trusted) "marked as yours" else "not marked as yours") + " · last seen " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(match.handsetAsset.lastSeen)), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                    Text("A local handset record also uses this IP — an address comparison, not proof of the same device.", color = Amber, style = MaterialTheme.typography.labelSmall)
+                } } }
+            }
+            if (reconciliation.providerOnly.isNotEmpty()) {
+                item { SectionHeader("Provider rows with no handset record") }
+                items(reconciliation.providerOnly, key = { "prov_" + it.id }) { row -> ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
+                    Text(row.ipAddress, fontFamily = TechnicalFont, style = MaterialTheme.typography.titleSmall)
+                    Text((row.declaredName ?: "Unnamed provider record") + " · " + (row.declaredStatus ?: "status not supplied"), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                    Text(row.provider + " · batch " + row.batchId.take(8) + " · CSV row " + row.sourceRow, color = SecondaryText, style = MaterialTheme.typography.labelSmall)
+                    Text("No retained handset record currently uses this IP.", color = SecondaryText, style = MaterialTheme.typography.labelSmall)
+                } } }
+            }
+            if (reconciliation.handsetOnly.isNotEmpty()) {
+                item { SectionHeader("Handset records with no provider row") }
+                item { Text("These addresses appear in retained handset records but not in the imported provider export. The export may be older than the latest check or scoped to a different network segment; it is an address comparison only.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+                items(reconciliation.handsetOnly, key = { "hand_" + it.id }) { asset -> ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
+                    Text(asset.ipAddress, fontFamily = TechnicalFont, style = MaterialTheme.typography.titleSmall)
+                    Text((asset.userName ?: asset.hostname ?: "Unnamed endpoint") + " · " + (if (asset.trusted) "marked as yours" else "not marked as yours"), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                } } }
+            }
+        }
     }
 }
 

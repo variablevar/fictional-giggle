@@ -113,9 +113,16 @@ class CyberGuardViewModel(application: Application) : AndroidViewModel(applicati
     fun setAuditCategory(category: AuditEventCategory?) = mutableAuditFilter.update { it.copy(category = category, pages = 1) }
     fun setAuditQuery(query: String) = mutableAuditFilter.update { it.copy(query = query, pages = 1) }
     fun loadMoreAuditEvents() = mutableAuditFilter.update { it.copy(pages = it.pages + 1) }
-    val importedInventory: StateFlow<List<ImportedInventoryEntity>> = mutableActiveSiteId
-        .flatMapLatest { dao.importedInventoryForSite(it) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** Address comparison of provider-declared rows against retained handset records; never alters either set. */
+    val inventoryReconciliation: StateFlow<ai.cyberguard.mobile.security.InventoryReconciliation> = combine(
+        mutableActiveSiteId.flatMapLatest { dao.importedInventoryForSite(it) },
+        mutableActiveSiteId.flatMapLatest { dao.assetsForSite(it) }
+    ) { rows, assets ->
+        ai.cyberguard.mobile.security.InventoryReconciliationBuilder.build(rows, assets)
+    }.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5_000),
+        ai.cyberguard.mobile.security.InventoryReconciliation(emptyList(), emptyList(), emptyList())
+    )
     private val mutableScannerComparison = MutableStateFlow<ScannerComparison?>(null)
     val scannerComparison: StateFlow<ScannerComparison?> = mutableScannerComparison.asStateFlow()
     private val mutablePosture = MutableStateFlow<PostureAssessment?>(null)
