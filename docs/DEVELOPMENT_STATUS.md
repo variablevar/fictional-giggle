@@ -1,8 +1,8 @@
 # CyberGuard AI — Development Status
 
-Last verified: 2026-11-29, against source and executed local test/build runs. Full connected suites now pass on both test devices: Sony SOG06 (Android 14) and Huawei FIG-LX1 (Android 9, API 28).
+Last verified: 2026-12-03, against source and executed test/build runs. Current verification: 153 JVM tests, debug build, lint, and R8 release build pass; the full connected suite passes 40/40 on Huawei FIG-LX1 (Android 9/API 28). Sony SOG06 (Android 14) full-suite verification passed earlier; repeat it after the next device-specific change.
 
-## Current product-plan session delta (2026-11-28)
+## Current product-plan session delta (updated 2026-12-03)
 
 The following accepted, uncommitted work is implemented. Test status is stated precisely; do not infer device verification where none exists.
 
@@ -38,15 +38,15 @@ Huawei verification (2026-11-29, FIG-LX1, Android 9/API 28): **full `:app:connec
 
 Latest verification (reconciliation view, 2026-12-03): `:app:testDebugUnitTest` **153 passed, 0 failed** (31 suites), `:app:assembleDebug` exit 0, `:app:lintDebug` exit 0. **Full `:app:connectedDebugAndroidTest` on Huawei FIG-LX1/Android 9 passed 40/40.**
 
-Latest verification: `:app:testDebugUnitTest` passed after schema v15. Focused `:app:connectedDebugAndroidTest` on Sony SOG06/Android 14 passed **1/1** for `SiteScopedAssetMigrationTest` (v14→v15 asset preservation and same-IP separation by site). The earlier full Sony suite passed 29/29 after schema v13; full-suite rerun and Huawei FIG-LX1/API 28 re-verification remain pending.
+Historical verification (schema v15, superseded by the current full-device verification): focused Sony SOG06/Android 14 test passed **1/1** for `SiteScopedAssetMigrationTest` (v14→v15 asset preservation and same-IP separation by site).
 
-Latest verification (schema v16, 2026-11-28): `:app:testDebugUnitTest` **131 passed, 0 failed** (24 suites), `:app:assembleDebug` exit 0, `:app:lintDebug` exit 0. Focused `:app:connectedDebugAndroidTest` on Sony SOG06/Android 14 passed **1/1** for `SiteScopedEvidenceMigrationTest` (v15→v16). Full connected-suite rerun and Huawei FIG-LX1/API 28 re-verification remain pending.
+Historical verification (schema v16, superseded by the current full-device verification): focused Sony SOG06/Android 14 test passed **1/1** for `SiteScopedEvidenceMigrationTest` (v15→v16).
 
-Latest verification (monitoring site binding, 2026-11-28): `:app:testDebugUnitTest` **134 passed, 0 failed** (25 suites), `:app:assembleDebug` exit 0, `:app:lintDebug` exit 0. The focused dedicated-service device test could not run — the Sony SOG06 disconnected from ADB mid-session; device verification of this increment is pending.
+Historical verification (monitoring site binding): the focused Sony dedicated-service test was interrupted by ADB disconnect; later full connected-device suites provide broader regression coverage.
 
 ## 1. Repository and Git status
 
-- Repository: `/home/gt/Desktop/CyberGuard-Mobile`, single module `:app`, package `ai.cyberguard.mobile`, versionCode 2 / `0.2.0`.
+- Repository: `/home/gt/Desktop/CyberGuard-Mobile`, single module `:app`, package `ai.cyberguard.mobile`, versionCode 3 / `0.3.0`.
 - **Git initialised 2026-11-23** with a baseline commit and hardened `.gitignore` (secrets, keystores, databases, logs, model files, build outputs excluded). The llama.cpp submodule was removed with the LLM feature (2026-11-24). Standing rules for agents live in the root `AGENTS.md`.
 
 ## 2. Build toolchain
@@ -64,7 +64,7 @@ Latest verification (monitoring site binding, 2026-11-28): `:app:testDebugUnitTe
 ## 4. Room database and migration state
 
 - **Schema version 17**, sequential non-destructive migrations 1→17, no destructive fallback. v11 adds `mdns_advertisements`; v12 adds assessment sessions; v13 adds `imported_inventory`; v14 adds a preserved `site_profiles` legacy-record anchor; v15 adds site IDs to core assessment evidence and changes asset identity to `(siteId, ipAddress)` without exposing multi-site switching; v16 adds site IDs to `security_events` (rebuilt: dedupe uniqueness is now `(siteId, dedupeKey)`), `incidents`, `incident_history`, `smart_alerts`, and `security_posture_snapshots`; v17 adds `ssdp_advertisements` for self-reported UPnP evidence.
-- `room.schemaLocation` is configured; schemas **10–17** are exported under `app/schemas/`. v1–v9 predate export and are unrecoverable from this repo, so full 1→17 `MigrationTestHelper` coverage is not possible; 10→11, 11→12, 12→13, 13→14, 14→15, 15→16, and 16→17 have real migration tests. The focused 14→15, 15→16, and 16→17 tests passed on Sony SOG06/Android 14; Huawei re-verification remains pending.
+- `room.schemaLocation` is configured; schemas **10–17** are exported under `app/schemas/`. v1–v9 predate export and are unrecoverable from this repo, so full 1→17 `MigrationTestHelper` coverage is not possible; 10→11, 11→12, 12→13, 13→14, 14→15, 15→16, and 16→17 have real migration tests. The focused 14→15, 15→16, and 16→17 tests passed on Sony SOG06/Android 14. The later full Huawei suite passed 40/40 on Android 9/API 28.
 - Audit ledger: `security_audit_events` with unique `eventId` + `idempotencyKey`; `@Transaction` wrappers with a `requireAuditInserted` guard ensure state transitions (device trust, smart-alert ack, incident status, accepted IDS events) cannot commit without their audit record — a conflict throws and rolls back. Hash-chain fields (`previousHash`/`eventHash`) are populated transactionally by `addChainedAuditEvent`; discovery lifecycle events (started/completed/failed/cancelled) are chained. `SCOPE_APPROVED` is declared but still never emitted.
 
 ## 5. Test baseline (executed 2026-11-24 after LLM removal; counts legitimately lower because inference tests were deleted)
