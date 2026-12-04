@@ -372,11 +372,11 @@ private val destinations = listOf(
     val acknowledgementDrafts = remember { mutableStateMapOf<Long, String>() }
     val filtered = changes.filter { change ->
         when (filter) {
-            "Newly observed" -> change.category == AssetChangeCategory.NEW_OBSERVATION
-            "Not observed" -> change.category == AssetChangeCategory.ENDPOINT_NOT_OBSERVED
-            "Service" -> change.category == AssetChangeCategory.SERVICE_OBSERVED || change.category == AssetChangeCategory.SERVICE_NOT_OBSERVED
-            "Reobserved" -> change.category == AssetChangeCategory.ENDPOINT_REOBSERVED
-            "Unacknowledged" -> !change.acknowledged
+            "New device" -> change.category == AssetChangeCategory.NEW_OBSERVATION
+            "Did not answer" -> change.category == AssetChangeCategory.ENDPOINT_NOT_OBSERVED
+            "Service changed" -> change.category == AssetChangeCategory.SERVICE_OBSERVED || change.category == AssetChangeCategory.SERVICE_NOT_OBSERVED
+            "Answered again" -> change.category == AssetChangeCategory.ENDPOINT_REOBSERVED
+            "Needs a decision" -> !change.acknowledged
             else -> true
         }
     }
@@ -385,17 +385,18 @@ private val destinations = listOf(
         verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)
     ) {
         item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
-        item { SectionHeader("Asset changes") }
+        item { Text("WHAT CHANGED", color = Cyan, style = MaterialTheme.typography.labelSmall) }
+        item { SectionHeader("Changes between network checks") }
         item {
             Text(
-                "CyberGuard compares authorised TCP observations. A device or port not responding does not prove it is offline or secure.",
+                "Review differences between approved checks and record whether each one is expected. A missing response does not prove a device is offline, safe, or unsafe.",
                 color = SecondaryText,
-                style = MaterialTheme.typography.bodySmall
+                style = MaterialTheme.typography.bodyMedium
             )
         }
         item {
-            ScrollableTabRow(selectedTabIndex = listOf("All", "Newly observed", "Not observed", "Service", "Reobserved", "Unacknowledged").indexOf(filter)) {
-                listOf("All", "Newly observed", "Not observed", "Service", "Reobserved", "Unacknowledged").forEach { title ->
+            ScrollableTabRow(selectedTabIndex = listOf("All", "New device", "Did not answer", "Service changed", "Answered again", "Needs a decision").indexOf(filter)) {
+                listOf("All", "New device", "Did not answer", "Service changed", "Answered again", "Needs a decision").forEach { title ->
                     Tab(selected = filter == title, onClick = { filter = title }, text = { Text(title) })
                 }
             }
@@ -411,14 +412,13 @@ private val destinations = listOf(
             items(filtered, key = { it.id }) { change ->
                 ElevatedCard(Modifier.fillMaxWidth().testTag("asset_change_" + change.id)) {
                     Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
-                        Text(change.category.name.lowercase().replace('_', ' '), style = MaterialTheme.typography.titleSmall)
-                        Text(change.ipAddress, fontFamily = TechnicalFont)
-                        if (change.port >= 0) Text("Approved TCP port " + change.port, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
-                        Text(change.explanation, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
-                        Text("Current check #" + change.currentSessionId + " · baseline #" + change.baselineSessionId, color = SecondaryText, style = MaterialTheme.typography.labelSmall)
+                        Text("A change needs your review", style = MaterialTheme.typography.titleSmall)
+                        Text(change.explanation, color = SecondaryText, style = MaterialTheme.typography.bodyMedium)
+                        Text("Network address: " + change.ipAddress + if (change.port >= 0) " · approved TCP port " + change.port else "", color = Cyan, fontFamily = TechnicalFont, style = MaterialTheme.typography.bodySmall)
+                        Text("Technical comparison: check #" + change.currentSessionId + " against baseline #" + change.baselineSessionId, color = SecondaryText, style = MaterialTheme.typography.labelSmall)
                         if (!change.acknowledged) {
-                            OutlinedTextField(value = acknowledgementDrafts[change.id] ?: "", onValueChange = { acknowledgementDrafts[change.id] = it.take(500) }, label = { Text("Acknowledgement rationale") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
-                            OutlinedButton(onClick = { viewModel.acknowledgeAssetChange(change.id, acknowledgementDrafts[change.id] ?: "") }, enabled = !acknowledgementDrafts[change.id].isNullOrBlank()) { Text("Acknowledge") }
+                            OutlinedTextField(value = acknowledgementDrafts[change.id] ?: "", onValueChange = { acknowledgementDrafts[change.id] = it.take(500) }, label = { Text("Why is this expected or accepted?") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                            OutlinedButton(onClick = { viewModel.acknowledgeAssetChange(change.id, acknowledgementDrafts[change.id] ?: "") }, enabled = !acknowledgementDrafts[change.id].isNullOrBlank()) { Text("Record this decision") }
                         }
                     }
                 }
