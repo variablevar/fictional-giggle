@@ -741,9 +741,11 @@ private val destinations = listOf(
     var severity by rememberSaveable { mutableStateOf<FindingSeverity?>(null) }
     val findings = state.findings.filter { severity == null || it.severity == severity }
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
-        item { SectionHeader("Investigation queue") }
+        item { Text("SECURITY REVIEW", color = Cyan, style = MaterialTheme.typography.labelSmall) }
+        item { SectionHeader("Items that need attention") }
+        item { Text("These are recorded observations that need a person to decide what happens next. They are not proof that the business has been compromised.", color = SecondaryText, style = MaterialTheme.typography.bodyMedium) }
         if (state.incidents.isNotEmpty()) {
-            item { Text("Correlated incidents", style = MaterialTheme.typography.titleSmall, color = SecondaryText) }
+            item { Text("Related evidence groups", style = MaterialTheme.typography.titleSmall, color = SecondaryText) }
             items(state.incidents, key = { it.id }) { incident ->
                 ElevatedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
@@ -752,20 +754,22 @@ private val destinations = listOf(
                             SeverityBadge(incident.severity)
                         }
                         Text(incident.status.name.lowercase().replace('_', ' '), color = Cyan, style = MaterialTheme.typography.labelMedium)
+                        Text("Why this needs review", style = MaterialTheme.typography.labelMedium)
                         Text(incident.interpretation, color = SecondaryText, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         Row(horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
-                            TextButton(onClick = { viewModel.openAnalyst(incident.id); nav.navigate("analyst") }) { Text("Investigate evidence") }
-                            if (incident.status != IncidentStatus.INVESTIGATING) TextButton(onClick = { viewModel.updateIncidentStatus(incident, IncidentStatus.INVESTIGATING, "Operator began investigation") }) { Text("Investigate") }
-                            if (incident.status != IncidentStatus.RESOLVED) TextButton(onClick = { viewModel.updateIncidentStatus(incident, IncidentStatus.RESOLVED, "Operator resolved incident") }) { Text("Resolve") }
-                            if (incident.status != IncidentStatus.FALSE_POSITIVE) TextButton(onClick = { viewModel.updateIncidentStatus(incident, IncidentStatus.FALSE_POSITIVE, "Classified by operator") }) { Text("False positive") }
-                            if (incident.status == IncidentStatus.RESOLVED || incident.status == IncidentStatus.FALSE_POSITIVE) TextButton(onClick = { viewModel.updateIncidentStatus(incident, IncidentStatus.INVESTIGATING, "Reopened by operator") }) { Text("Reopen") }
+                            TextButton(onClick = { viewModel.openAnalyst(incident.id); nav.navigate("analyst") }) { Text("Review evidence") }
+                            if (incident.status != IncidentStatus.INVESTIGATING) TextButton(onClick = { viewModel.updateIncidentStatus(incident, IncidentStatus.INVESTIGATING, "Operator began investigation") }) { Text("Start review") }
+                            if (incident.status != IncidentStatus.RESOLVED) TextButton(onClick = { viewModel.updateIncidentStatus(incident, IncidentStatus.RESOLVED, "Operator resolved incident") }) { Text("Mark resolved") }
+                            if (incident.status != IncidentStatus.FALSE_POSITIVE) TextButton(onClick = { viewModel.updateIncidentStatus(incident, IncidentStatus.FALSE_POSITIVE, "Classified by operator") }) { Text("Not a security issue") }
+                            if (incident.status == IncidentStatus.RESOLVED || incident.status == IncidentStatus.FALSE_POSITIVE) TextButton(onClick = { viewModel.updateIncidentStatus(incident, IncidentStatus.INVESTIGATING, "Reopened by operator") }) { Text("Reopen review") }
                         }
                     }
                 }
             }
         }
+        item { Text("Filter by priority", color = SecondaryText, style = MaterialTheme.typography.labelMedium) }
         item { ScrollableTabRow(selectedTabIndex = (severity?.let { FindingSeverity.entries.indexOf(it) } ?: -1) + 1) { Tab(selected = severity == null, onClick = { severity = null }, text = { Text("All") }); FindingSeverity.entries.forEach { s -> Tab(selected = severity == s, onClick = { severity = s }, text = { Text(s.name) }) } } }
-        if (findings.isEmpty()) item { EmptyState("No matching findings", "Imported sensor alerts and discovery changes appear here.") }
+        if (findings.isEmpty()) item { EmptyState("No matching items", "Network observations and imported sensor alerts that need review appear here.") }
         else items(findings, key = { it.id }) { IncidentCard(it) { nav.navigate("finding/" + it.id) } }
     }
 }
