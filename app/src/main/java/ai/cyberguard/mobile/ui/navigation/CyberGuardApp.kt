@@ -779,25 +779,25 @@ private val destinations = listOf(
     val conversations by viewModel.analystSessions.collectAsStateWithLifecycle()
     var draft by rememberSaveable { mutableStateOf("") }
     var showHistory by rememberSaveable { mutableStateOf(false) }
-    val suggestions = listOf("What security findings do we have?", "Which devices need ownership review?", "What is our monitoring coverage?")
+    val suggestions = listOf("What needs attention first?", "Which devices still need a business owner?", "How much of this site could CyberGuard check?")
     Column(Modifier.fillMaxSize().padding(CyberGuardSpacing.screen).imePadding(), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") }
             Column(Modifier.weight(1f)) {
-                Text("Security Investigation", style = MaterialTheme.typography.titleLarge)
-                Text("Deterministic offline analysis · local records only", style = MaterialTheme.typography.bodySmall, color = SecondaryText)
+                Text("Ask about this site", style = MaterialTheme.typography.titleLarge)
+                Text("Private review of this phone's saved security records", style = MaterialTheme.typography.bodySmall, color = SecondaryText)
             }
-            IconButton(onClick = { viewModel.newAnalystConversation() }) { Icon(Icons.Default.Add, "New conversation") }
-            IconButton(onClick = { viewModel.clearActiveAnalystConversation() }) { Icon(Icons.Default.DeleteSweep, "Clear messages") }
+            IconButton(onClick = { viewModel.newAnalystConversation() }) { Icon(Icons.Default.Add, "Start a new review") }
+            IconButton(onClick = { viewModel.clearActiveAnalystConversation() }) { Icon(Icons.Default.DeleteSweep, "Clear this review") }
         }
         if (conversations.isNotEmpty()) {
-            TextButton(onClick = { showHistory = true }) { Text("Conversation history (" + conversations.size + ")") }
+            TextButton(onClick = { showHistory = true }) { Text("Earlier reviews (" + conversations.size + ")") }
         }
         if (messages.isEmpty()) {
             ElevatedCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
-                    Text("Ask about evidence already stored on this phone.", style = MaterialTheme.typography.titleSmall)
-                    Text("Answers are produced by deterministic rules over local audit, discovery and incident records — never by a generative model.", style = MaterialTheme.typography.bodySmall, color = SecondaryText)
+                    Text("Start with a business question", style = MaterialTheme.typography.titleSmall)
+                    Text("CyberGuard uses consistent offline rules over saved audit, discovery, and incident records. It does not make up facts or prove that an incident occurred.", style = MaterialTheme.typography.bodySmall, color = SecondaryText)
                     suggestions.forEach { suggestion -> TextButton(onClick = { viewModel.askAnalyst(suggestion) }) { Text(suggestion) } }
                 }
             }
@@ -806,7 +806,7 @@ private val destinations = listOf(
             items(messages, key = { it.id }) { message ->
                 ElevatedCard(Modifier.fillMaxWidth().testTag("analyst_message_" + message.role), colors = CardDefaults.elevatedCardColors(containerColor = if (message.role == "user") Elevated else Surface)) {
                     Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
-                        Text(if (message.role == "user") "You" else "CyberGuard Analyst", style = MaterialTheme.typography.labelMedium, color = if (message.role == "user") Cyan else SecurityGreen)
+                        Text(if (message.role == "user") "Your question" else "CyberGuard record review", style = MaterialTheme.typography.labelMedium, color = if (message.role == "user") Cyan else SecurityGreen)
                         Text(message.content, style = MaterialTheme.typography.bodyMedium)
                         if (message.evidenceIds.isNotBlank()) {
                             message.evidenceIds.split(",").filter { ":" in it }.forEach { token ->
@@ -845,7 +845,7 @@ private val destinations = listOf(
             confirmButton = { TextButton(onClick = { showHistory = false }) { Text("Close") } }
         )
         Row(horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f).testTag("analyst_question_input"), placeholder = { Text("Ask about local security observations") }, maxLines = 3)
+            OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f).testTag("analyst_question_input"), placeholder = { Text("Ask about this site's records") }, maxLines = 3)
             IconButton(modifier = Modifier.testTag("analyst_send"), onClick = { viewModel.askAnalyst(draft); draft = "" }, enabled = draft.isNotBlank()) { Icon(Icons.Default.Send, "Send") }
         }
     }
