@@ -324,16 +324,22 @@ private val destinations = listOf(
     LaunchedEffect(Unit) { if (posture == null) viewModel.refreshPosture() }
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
         item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
+        item { Text("BUSINESS SECURITY REVIEW", color = Cyan, style = MaterialTheme.typography.labelSmall) }
         item { SectionHeader("Security posture") }
-        item { Text("Evidence-based posture assessment — not a certification, proof of safety, or probability of attack.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        item { Text("A practical health check based on CyberGuard's recorded evidence for this site.", color = SecondaryText, style = MaterialTheme.typography.bodyMedium) }
         posture?.let { assessment ->
-            item { ElevatedCard(Modifier.fillMaxWidth().testTag("posture_summary")) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
-                Text(assessment.assessedScore?.let { "Assessed score: " + it + "/100" } ?: "Insufficient evidence", style = MaterialTheme.typography.headlineSmall)
-                Text("Assessment coverage: " + assessment.coveragePercent + "% · " + assessment.unknownCount + " unknown · " + assessment.attentionCount + " need attention", color = SecondaryText)
-                Text("Policy " + assessment.policyVersion + " · weights: Asset visibility 20%, monitoring 25%, findings 20%, incidents 15%, business controls 20%.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
-                Button(onClick = { viewModel.refreshPosture() }, modifier = Modifier.fillMaxWidth()) { Text("Run assessment") }
-            } } }
-            item { SectionHeader("Priority actions") }
+            item {
+                PlainLanguageEvidenceCard(
+                    meaning = assessment.assessedScore?.let { "Security review score: " + it + "/100" } ?: "More evidence is needed for a score",
+                    reason = "This review covers " + assessment.coveragePercent + "% of its available checks. " + assessment.attentionCount + " item(s) need attention and " + assessment.unknownCount + " area(s) do not yet have enough evidence.",
+                    nextStep = "Start with the actions below, then run this review again after recording your changes.",
+                    limitation = "A score is not a certification, proof of safety, or a prediction of attack. It only reflects CyberGuard's saved evidence.",
+                    modifier = Modifier.testTag("posture_summary"),
+                    technicalDetail = "Policy " + assessment.policyVersion + " · weights: Asset visibility 20%, monitoring 25%, findings 20%, incidents 15%, business controls 20%."
+                )
+            }
+            item { Button(onClick = { viewModel.refreshPosture() }, modifier = Modifier.fillMaxWidth()) { Text("Refresh this security review") } }
+            item { SectionHeader("What to do next") }
             if (assessment.recommendations.isEmpty()) item { EmptyState("No priority actions", "This does not establish that the business is secure; review coverage limitations.") }
             else items(assessment.recommendations, key = { it.controlId }) { recommendation ->
                 ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card)) {
@@ -341,7 +347,7 @@ private val destinations = listOf(
                     Text(recommendation.action, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
                 } }
             }
-            item { SectionHeader("Controls") }
+            item { SectionHeader("Control details for IT review") }
             items(assessment.controls, key = { it.id }) { control ->
                 ElevatedCard(Modifier.fillMaxWidth().testTag("posture_control_" + control.id)) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
                     Text(control.id + " · " + control.title, style = MaterialTheme.typography.titleSmall)
