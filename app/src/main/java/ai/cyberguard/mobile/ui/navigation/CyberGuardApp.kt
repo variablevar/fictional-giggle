@@ -110,9 +110,21 @@ private val destinations = listOf(
         item { MonitoringStatusCard(state.scanning, state.lastScan, connectivity, engine) }
         item {
             PrimaryActionCard(
-                title = if (state.scanning) "Your network check is running" else "Check this business network",
-                detail = if (state.scanning) "CyberGuard is completing the approved check. You can review results when it finishes." else "Review the approved private network range before CyberGuard checks it. Nothing runs until you authorise it.",
-                buttonLabel = if (state.scanning) "View check status" else "Review and start check",
+                title = when {
+                    state.scanning -> "Your network check is running"
+                    !state.hasAcknowledgedCapabilities -> "Before your first network check"
+                    else -> "Check this business network"
+                },
+                detail = when {
+                    state.scanning -> "CyberGuard is completing the approved check. You can review results when it finishes."
+                    !state.hasAcknowledgedCapabilities -> "Understand what CyberGuard can and cannot observe before you approve any private network range."
+                    else -> "Review the approved private network range before CyberGuard checks it. Nothing runs until you authorise it."
+                },
+                buttonLabel = when {
+                    state.scanning -> "View check status"
+                    !state.hasAcknowledgedCapabilities -> "Review how checks work"
+                    else -> "Review and start check"
+                },
                 onClick = { nav.navigate("discovery") }
             )
         }
