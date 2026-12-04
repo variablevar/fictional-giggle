@@ -97,6 +97,14 @@ class DiscoveryResultsScreenTest {
         compose.onNodeWithText("Current security flags: insufficient evidence", substring = true).assertIsDisplayed()
     }
 
+    @Test fun technicalDetailsAreProgressivelyDisclosed() {
+        show(results())
+        compose.onNodeWithText("Technical details").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Approved range: 192.168.0.0/16", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Approved TCP checks: 1016", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Hide technical details").assertIsDisplayed()
+    }
+
     @Test fun endpointClickReportsTheCorrectAsset() {
         var clicked: EndpointResult? = null
         show(results()) { clicked = it }
