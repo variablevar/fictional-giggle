@@ -922,17 +922,20 @@ private val destinations = listOf(
     val reconciliation by viewModel.inventoryReconciliation.collectAsStateWithLifecycle()
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
         item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
-        item { SectionHeader("Imported provider inventory") }
-        item { Text("Provider-declared inventory is separate evidence. It does not prove physical identity, alter asset trust, or overwrite handset observations.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        item { Text("PROVIDER RECORD CHECK", color = Cyan, style = MaterialTheme.typography.labelSmall) }
+        item { SectionHeader("Compare a provider device list") }
+        item { Text("Compare a saved router or access-point export with CyberGuard's local records. A match means the same network address appears in both records; it does not prove device identity or change trust.", color = SecondaryText, style = MaterialTheme.typography.bodyMedium) }
         if (reconciliation.matches.isEmpty() && reconciliation.providerOnly.isEmpty()) {
             item { EmptyState("No imported inventory", "Validate and explicitly save a router/AP CSV preview first.") }
         } else {
             item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
+                Text("What the two records have in common", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    reconciliation.matches.size.toString() + " address match(es) · " +
-                        reconciliation.providerOnly.size.toString() + " provider-only row(s) · " +
-                        reconciliation.handsetOnly.size.toString() + " handset-only record(s)",
-                    style = MaterialTheme.typography.titleSmall
+                    reconciliation.matches.size.toString() + " shared address(es) · " +
+                        reconciliation.providerOnly.size.toString() + " address(es) only in the provider list · " +
+                        reconciliation.handsetOnly.size.toString() + " address(es) only in CyberGuard records",
+                    color = SecondaryText,
+                    style = MaterialTheme.typography.bodyMedium
                 )
                 Text("Matches use exact IPv4 equality only. They are address comparisons, never proof that records describe the same device.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
             } } }
