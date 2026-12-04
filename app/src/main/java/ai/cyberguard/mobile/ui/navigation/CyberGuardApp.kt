@@ -1021,10 +1021,11 @@ private val destinations = listOf(
     var quietEndMinutes by remember { mutableStateOf(notificationSettings.quietEndMinutes) }
     var cooldownMinutes by remember { mutableStateOf((notificationSettings.cooldownMillis / 60_000L).toInt()) }
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.md)) {
-        item { SectionHeader("Settings") }
+        item { Text("WORKSPACE AND SAFETY", color = Cyan, style = MaterialTheme.typography.labelSmall) }
+        item { SectionHeader("How you use CyberGuard") }
         item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
-            Text("Operating role", style = MaterialTheme.typography.titleSmall)
-            Text("This is local report context, not a security claim or permission level.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Text("Your role", style = MaterialTheme.typography.titleSmall)
+            Text("This adjusts local report context and wording. It is not a permission level or a security claim.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
                 listOf("IT consultant / MSP", "Business owner with IT support").forEach { role ->
                     FilterChip(selected = operatorRole == role, onClick = { operatorRole = role; viewModel.saveOperatorRole(role) }, label = { Text(if (role.startsWith("IT consultant")) "Consultant / MSP" else "Owner + IT") })
@@ -1033,7 +1034,8 @@ private val destinations = listOf(
         } } }
         item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
             Text("Client sites", style = MaterialTheme.typography.titleSmall)
-            Text("Each site keeps its own assets, checks, findings, alerts, and exports. Archiving hides a site from new work; its records are never deleted. Switching sites stops background monitoring until you re-enable it for the new site.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Text("Choose the business you are working with. Each site keeps its own devices, checks, review items, alerts, and exports. Archiving hides a site from new work; records are never deleted.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Text("Switching sites stops background monitoring until it is deliberately enabled for the newly selected site.", color = Amber, style = MaterialTheme.typography.labelSmall)
             siteProfiles.forEach { site ->
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     RadioButton(selected = site.id == activeSiteId, onClick = { viewModel.switchSite(site.id) }, modifier = Modifier.testTag("site_select_" + site.id))
@@ -1046,14 +1048,17 @@ private val destinations = listOf(
                     }
                 }
             }
-            OutlinedTextField(value = newSiteName, onValueChange = { newSiteName = it }, label = { Text("New client site name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            Button(onClick = { viewModel.createSite(newSiteName); newSiteName = "" }, modifier = Modifier.testTag("create_site_button")) { Text("Create and switch to site") }
+            OutlinedTextField(value = newSiteName, onValueChange = { newSiteName = it }, label = { Text("New business or client site") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            Button(onClick = { viewModel.createSite(newSiteName); newSiteName = "" }, modifier = Modifier.testTag("create_site_button")) { Text("Create and work on this site") }
         } } }
-        item { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Client or site name") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
-        item { Button(onClick = { viewModel.saveBusinessName(name) }) { Text("Save client/site") } }
-        item { OutlinedButton(onClick = onFeedback, modifier = Modifier.fillMaxWidth()) { Text("Send product feedback") } }
+        item { SectionHeader("Report display name") }
+        item { Text("This local label appears in reports. It does not move records between client sites.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        item { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Business name shown in reports") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
+        item { Button(onClick = { viewModel.saveBusinessName(name) }, modifier = Modifier.fillMaxWidth()) { Text("Save report display name") } }
+        item { OutlinedButton(onClick = onFeedback, modifier = Modifier.fillMaxWidth()) { Text("Help improve CyberGuard") } }
+        item { Text("NOTIFICATIONS AND MONITORING", color = Cyan, style = MaterialTheme.typography.labelSmall) }
         item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
-            Text("Security alerts", style = MaterialTheme.typography.titleSmall)
+            Text("Review notifications", style = MaterialTheme.typography.titleSmall)
             Text("Alerts open evidence-backed observations in CyberGuard. They are not proof of compromise or complete network visibility.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text("Enable alerts", modifier = Modifier.weight(1f))
@@ -1098,8 +1103,8 @@ private val destinations = listOf(
             OutlinedButton(onClick = requestNotificationPermission) { Text("Allow device notifications") }
         } } }
         item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
-            Text("Monitoring", style = MaterialTheme.typography.titleSmall)
-            Text("Best-effort scheduled checks or an explicitly started dedicated session. Neither is guaranteed continuous monitoring; Android may defer or stop work.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Text("Advanced monitoring", style = MaterialTheme.typography.titleSmall)
+            Text("For an IT operator: use best-effort scheduled checks or an explicitly started dedicated session. Android may defer or stop either mode; neither is continuous monitoring.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Scheduled monitoring", style = MaterialTheme.typography.bodyMedium)
