@@ -181,9 +181,10 @@ private val destinations = listOf(
     val choices = listOf("All", ai.cyberguard.mobile.security.AssetInventoryFilter.ONLINE, "Trusted", "Review", "Recent", "Not observed")
     val filtered = ai.cyberguard.mobile.security.AssetInventoryFilter.apply(filter, state.assets, onlineIps)
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
-        item { SectionHeader("Asset inventory") }
-        item { Text("All recorded observations are retained for record-keeping. \"Online\" shows only endpoints that responded in the latest completed check.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
-        item { OutlinedButton(onClick = { nav.navigate("asset_changes") }, modifier = Modifier.fillMaxWidth()) { Text("View asset changes") } }
+        item { Text("BUSINESS DEVICES", color = Cyan, style = MaterialTheme.typography.labelSmall) }
+        item { SectionHeader("Devices to recognise and review") }
+        item { Text("A device appears here only when CyberGuard has recorded an observation. “Answered latest check” means it responded during the most recent approved check, not that it is proven safe or present all the time.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        item { OutlinedButton(onClick = { nav.navigate("asset_changes") }, modifier = Modifier.fillMaxWidth()) { Text("Review changes since the last check") } }
         if (state.assets.any { !it.trusted }) {
             item { OutlinedButton(onClick = { nav.navigate("name_devices") }, modifier = Modifier.fillMaxWidth().testTag("name_devices_entry")) { Text("Name your devices (" + state.assets.count { !it.trusted } + " to name)") } }
         }
@@ -240,17 +241,18 @@ private val destinations = listOf(
     val alerts by viewModel.smartAlerts.collectAsStateWithLifecycle()
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
         item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
-        item { SectionHeader("Security alerts") }
-        item { Text("Alerts are evidence-backed observations. They do not establish compromise or prove an endpoint is unsafe.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        item { Text("SECURITY REVIEW", color = Cyan, style = MaterialTheme.typography.labelSmall) }
+        item { SectionHeader("Items that need attention") }
+        item { Text("These are recorded observations that may need a business or IT decision. They do not by themselves prove a device is unsafe or that a compromise occurred.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
         if (alerts.isEmpty()) item { EmptyState("No security alerts", "No evidence-backed alert decisions are stored locally.") }
         else items(alerts, key = { it.id }) { alert ->
             ElevatedCard(Modifier.fillMaxWidth().testTag("smart_alert_" + alert.id).clickable { nav.navigate("smart_alert/" + alert.id) }) {
                 Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
                     Text(alert.title, style = MaterialTheme.typography.titleSmall)
-                    Text(alert.severity.name, color = if (alert.severity == SmartAlertSeverity.HIGH) Critical else Amber)
+                    Text("Priority: " + alert.severity.name.lowercase().replaceFirstChar { it.titlecase() }, color = if (alert.severity == SmartAlertSeverity.HIGH) Critical else Amber, style = MaterialTheme.typography.labelMedium)
                     Text(alert.detail, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
-                    Text("Evidence: " + alert.evidenceReference, color = SecondaryText, style = MaterialTheme.typography.labelSmall)
-                    if (!alert.acknowledged) OutlinedButton(onClick = { viewModel.acknowledgeSmartAlert(alert.id) }) { Text("Acknowledge") }
+                    Text("Technical evidence: " + alert.evidenceReference, color = SecondaryText, fontFamily = TechnicalFont, style = MaterialTheme.typography.labelSmall)
+                    if (!alert.acknowledged) OutlinedButton(onClick = { viewModel.acknowledgeSmartAlert(alert.id) }) { Text("Mark as reviewed") }
                 }
             }
         }
@@ -1195,13 +1197,22 @@ private val destinations = listOf(
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
         item { Text(asset.userName ?: asset.hostname ?: asset.ipAddress, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
-        item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text("Observed IP: " + asset.ipAddress); Text("Hostname: " + (asset.hostname ?: "Not available")); Text("Reachable services: " + asset.services.ifBlank { "None observed" }); Text("Discovery method: " + asset.discoveryMethod); Text("Identity confidence: " + asset.confidence + "%")
-            Text("Observed facts do not establish persistent physical identity.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
-        } } }
-        item { Text("Trust is an ownership label, not a security assessment. Record why you are changing it.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
-        item { OutlinedTextField(value = trustRationale, onValueChange = { trustRationale = it.take(500) }, label = { Text("Ownership/trust rationale") }, modifier = Modifier.fillMaxWidth(), minLines = 2) }
-        item { Button(onClick = { viewModel.setTrusted(asset, !asset.trusted, trustRationale) }, enabled = trustRationale.isNotBlank()) { Text(if (asset.trusted) "Remove trusted designation" else "Mark as trusted") } }
+        item {
+            PlainLanguageEvidenceCard(
+                meaning = if (asset.trusted) "This device is marked as known" else "This device needs an ownership review",
+                reason = "CyberGuard recorded a response from this network address during an approved check.",
+                nextStep = if (asset.trusted) "Reconfirm this designation during the next visit if the device or its use changes." else "Ask the business owner or IT provider whether this is an expected business device before marking it as known.",
+                limitation = "A network response and address do not prove a device’s physical identity or security state.",
+                technicalDetail = "Network address: " + asset.ipAddress + "\n" +
+                    "Hostname: " + (asset.hostname ?: "not available") + "\n" +
+                    "Observed services: " + asset.services.ifBlank { "none of the approved services responded" } + "\n" +
+                    "Method: " + asset.discoveryMethod + "\n" +
+                    "Identity confidence: " + asset.confidence + "%"
+            )
+        }
+        item { Text("Marking a device as known records an ownership decision. It does not change security evidence or prove the device is safe.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        item { OutlinedTextField(value = trustRationale, onValueChange = { trustRationale = it.take(500) }, label = { Text("Why is this device known or not known?") }, modifier = Modifier.fillMaxWidth(), minLines = 2) }
+        item { Button(onClick = { viewModel.setTrusted(asset, !asset.trusted, trustRationale) }, enabled = trustRationale.isNotBlank()) { Text(if (asset.trusted) "Remove known-device label" else "Mark as a known business device") } }
     }
 }
 
