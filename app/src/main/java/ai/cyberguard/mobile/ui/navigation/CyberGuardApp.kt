@@ -1000,8 +1000,9 @@ private val destinations = listOf(
     val exports = events.filter { it.category == AuditEventCategory.REPORT_EXPORTED }
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
         item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
-        item { SectionHeader("Export preparation history") }
-        item { Text("These entries confirm that CyberGuard prepared local content for Android sharing. They do not confirm a receiving app sent, stored, or delivered it.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        item { Text("SHARING RECORD", color = Cyan, style = MaterialTheme.typography.labelSmall) }
+        item { SectionHeader("Files prepared on this phone") }
+        item { Text("These entries show that CyberGuard prepared a report or technical file for you to share. They do not show whether another app sent, stored, or delivered it.", color = SecondaryText, style = MaterialTheme.typography.bodyMedium) }
         if (exports.isEmpty()) item { EmptyState("No prepared exports", "Create a report, CSV, or JSONL export to record a local preparation event.") }
         else items(exports, key = { it.id }) { event ->
             ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {

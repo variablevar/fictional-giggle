@@ -40,7 +40,7 @@ Huawei verification (2026-11-29, FIG-LX1, Android 9/API 28): **full `:app:connec
 
 - Approved-check session detail (2026-12-04): owner-facing summary now precedes the approved range, status, counts, and any error; those exact technical values remain available through explicit disclosure.
 
-Latest verification (provider-record reconciliation language, 2026-12-04): `:app:testDebugUnitTest` **153 passed, 0 failed** (31 suites), `:app:assembleDebug` exit 0, `:app:lintDebug` exit 0. **Full `:app:connectedDebugAndroidTest` on Huawei FIG-LX1/Android 9 passed 41/41.**
+Latest verification (export-history language, 2026-12-04): `:app:testDebugUnitTest` **153 passed, 0 failed** (31 suites), `:app:assembleDebug` exit 0, `:app:lintDebug` exit 0. **Full `:app:connectedDebugAndroidTest` on Huawei FIG-LX1/Android 9 passed 41/41.**
 
 Historical verification (schema v15, superseded by the current full-device verification): focused Sony SOG06/Android 14 test passed **1/1** for `SiteScopedAssetMigrationTest` (v14→v15 asset preservation and same-IP separation by site).
 
