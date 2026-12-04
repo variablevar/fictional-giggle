@@ -877,13 +877,21 @@ private val destinations = listOf(
     if (session == null) { EmptyState("Discovery session unavailable", "The referenced session is no longer stored locally."); return }
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
         item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
-        item { Text("Discovery session", style = MaterialTheme.typography.headlineSmall) }
-        item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
-            Text(session.scope, fontFamily = TechnicalFont, style = MaterialTheme.typography.titleSmall)
-            Text(session.status.name.lowercase() + " · " + session.checkedHosts + " checked · " + session.reachableHosts + " reachable", style = MaterialTheme.typography.bodyMedium)
-            Text(session.limitations, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
-            session.error?.let { Text(it, color = Critical, style = MaterialTheme.typography.bodySmall) }
-        } } }
+        item { Text("APPROVED CHECK RECORD", color = Cyan, style = MaterialTheme.typography.labelSmall) }
+        item { Text("Network check summary", style = MaterialTheme.typography.headlineSmall) }
+        item {
+            PlainLanguageEvidenceCard(
+                meaning = "This approved check " + session.status.name.lowercase(),
+                reason = session.checkedHosts.toString() + " address(es) were checked and " + session.reachableHosts + " responded.",
+                nextStep = "Review the recorded devices and any items that need attention before deciding whether another approved check is useful.",
+                limitation = session.limitations,
+                technicalDetail = "Approved range: " + session.scope + "\n" +
+                    "Status: " + session.status.name + "\n" +
+                    "Addresses checked: " + session.checkedHosts + "\n" +
+                    "Responses: " + session.reachableHosts +
+                    (session.error?.let { "\nError: " + it } ?: "")
+            )
+        }
     }
 }
 
