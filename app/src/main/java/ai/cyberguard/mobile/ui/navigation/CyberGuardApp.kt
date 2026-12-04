@@ -857,14 +857,19 @@ private val destinations = listOf(
     if (incident == null) { EmptyState("Incident unavailable", "The referenced incident is no longer stored locally."); return }
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
         item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
+        item { Text("SECURITY REVIEW", color = Cyan, style = MaterialTheme.typography.labelSmall) }
         item { Text(incident.title, style = MaterialTheme.typography.headlineSmall) }
-        item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
-            Text("Status: " + incident.status.name.lowercase().replace('_', ' '), color = Cyan)
-            Text("Observed: " + incident.eventCount + " correlated event(s)", style = MaterialTheme.typography.bodyMedium)
-            Text("Evidence: " + incident.evidence, fontFamily = TechnicalFont, style = MaterialTheme.typography.bodySmall)
-            Text("Interpretation: " + incident.interpretation, style = MaterialTheme.typography.bodySmall)
-            Text("Limitation: Correlated alerts do not confirm a compromise.", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
-        } } }
+        item {
+            PlainLanguageEvidenceCard(
+                meaning = "This evidence group needs review",
+                reason = incident.interpretation,
+                nextStep = "Review the supporting records with the business owner or IT provider, then record the appropriate status in the security review queue.",
+                limitation = "Related alerts do not confirm that a compromise occurred.",
+                technicalDetail = "Status: " + incident.status.name.lowercase().replace('_', ' ') + "\n" +
+                    "Observed: " + incident.eventCount + " correlated event(s)\n" +
+                    "Evidence: " + incident.evidence
+            )
+        }
     }
 }
 
