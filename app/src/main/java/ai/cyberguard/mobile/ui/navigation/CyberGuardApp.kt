@@ -1193,15 +1193,16 @@ private val destinations = listOf(
     val drafts = remember { mutableStateMapOf<Long, String>() }
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
         item { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") } }
-        item { SectionHeader("Name your devices") }
-        item { Text("Naming a device means \"this is mine\". It helps CyberGuard tell you when something unfamiliar appears later. It does not prove a device is safe.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        item { Text("BUSINESS DEVICE REVIEW", color = Cyan, style = MaterialTheme.typography.labelSmall) }
+        item { SectionHeader("Recognise devices for this business") }
+        item { Text("Give each expected device a name you will recognise, then record that it belongs here. This helps identify unfamiliar observations later; it does not prove a device is safe.", color = SecondaryText, style = MaterialTheme.typography.bodyMedium) }
         if (devices.isEmpty()) {
-            item { EmptyState("Everything is named", "New devices that appear later will show up here for naming.") }
+            item { EmptyState("No devices waiting for review", "Newly observed devices will appear here so you can decide whether they belong to this business.") }
         } else {
             items(devices, key = { it.id }) { asset ->
                 ElevatedCard(Modifier.fillMaxWidth().testTag("naming_" + asset.id)) {
                     Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
-                        Text(asset.hostname ?: asset.ipAddress, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text("Device to recognise: " + (asset.hostname ?: asset.ipAddress), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         Text(
                             listOfNotNull(
                                 asset.ipAddress,
@@ -1222,7 +1223,7 @@ private val destinations = listOf(
                                 onClick = { onName(asset, drafts[asset.id] ?: "") },
                                 enabled = !drafts[asset.id].isNullOrBlank(),
                                 modifier = Modifier.testTag("naming_confirm_" + asset.id)
-                            ) { Text("This is mine") }
+                            ) { Text("Save as a known business device") }
                         }
                     }
                 }

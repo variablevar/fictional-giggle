@@ -57,7 +57,7 @@ class GuidedNamingScreenTest {
                 GuidedNamingContent(devices = emptyList(), onBack = {}) { _, _ -> }
             }
         }
-        compose.onNodeWithText("Everything is named", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("No devices waiting for review", substring = true).assertIsDisplayed()
     }
 
     @Test fun namingExplainerDoesNotPromiseSafety() {
