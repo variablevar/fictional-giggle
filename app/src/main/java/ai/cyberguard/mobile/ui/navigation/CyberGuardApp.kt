@@ -199,12 +199,14 @@ private val destinations = listOf(
     val filter by viewModel.auditFilter.collectAsStateWithLifecycle()
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
         item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
-        item { SectionHeader("Security audit") }
-        item { Text("Append-only local record of supported observations and operator actions. Local database integrity is not proof against full device compromise.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        item { Text("TECHNICAL EVIDENCE", color = Cyan, style = MaterialTheme.typography.labelSmall) }
+        item { SectionHeader("Security audit record") }
+        item { Text("For an IT consultant or auditor: this append-only local record shows supported observations and operator actions. Business decisions should use the plain-language report alongside this evidence.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        item { Text("Local database integrity can show ordering and later changes; it is not proof against full device compromise.", color = SecondaryText, style = MaterialTheme.typography.labelSmall) }
         item { OutlinedTextField(
             value = filter.query,
             onValueChange = { viewModel.setAuditQuery(it) },
-            label = { Text("Search summary, details, or evidence reference") },
+            label = { Text("Search technical record or evidence reference") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth().testTag("audit_search")
         ) }
@@ -858,14 +860,23 @@ private val destinations = listOf(
 
 @Composable private fun ReportsScreen(state: ai.cyberguard.mobile.ui.viewmodel.SecurityUiState, onShare: () -> Unit, onShareStructured: () -> Unit, onShareCsv: () -> Unit, onHistory: () -> Unit) {
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.md)) {
-        item { SectionHeader("Local reports") }
-        item { Text("Reports use only device inventory, recorded findings, and imported IDS events stored locally on this phone.", color = SecondaryText) }
-        item { CyberGuardMetricCard("Report scope", state.assets.size.toString() + " assets", Cyan, Modifier.fillMaxWidth()) }
-        item { Button(onClick = onShare, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(CyberGuardSpacing.xs)); Text("Generate and share report") } }
-        item { OutlinedButton(onClick = onShareCsv, modifier = Modifier.fillMaxWidth()) { Text("Share structured CSV export") } }
-        item { OutlinedButton(onClick = onShareStructured, modifier = Modifier.fillMaxWidth().testTag("share_jsonl_export")) { Text("Share structured JSONL export") } }
-        item { Text("JSONL and CSV contain recorded assessment, asset, and finding rows. Choose a share destination deliberately; CyberGuard does not upload them.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
-        item { TextButton(onClick = onHistory, modifier = Modifier.fillMaxWidth()) { Text("View export preparation history") } }
+        item { Text("SHARE A CLEAR SUMMARY", color = Cyan, style = MaterialTheme.typography.labelSmall) }
+        item { SectionHeader("Reports for this business") }
+        item { Text("Prepare a plain-language summary for the owner, then choose an Android share destination yourself. CyberGuard never uploads it automatically.", color = SecondaryText, style = MaterialTheme.typography.bodyMedium) }
+        item { CyberGuardMetricCard("Recorded business devices", state.assets.size.toString(), Cyan, Modifier.fillMaxWidth()) }
+        item {
+            PrimaryActionCard(
+                title = "Prepare a business security report",
+                detail = "Includes the approved check scope, recorded devices, review items, and clear limits on what CyberGuard could verify.",
+                buttonLabel = "Prepare and share report",
+                onClick = onShare
+            )
+        }
+        item { SectionHeader("For IT records") }
+        item { Text("CSV and JSONL are structured technical exports for consultants and operator records. They contain recorded assessment, device, and finding rows.", color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        item { OutlinedButton(onClick = onShareCsv, modifier = Modifier.fillMaxWidth()) { Text("Share CSV technical export") } }
+        item { OutlinedButton(onClick = onShareStructured, modifier = Modifier.fillMaxWidth().testTag("share_jsonl_export")) { Text("Share JSONL technical export") } }
+        item { TextButton(onClick = onHistory, modifier = Modifier.fillMaxWidth()) { Text("View local export preparation record") } }
         item { NetworkCoverageCard() }
     }
 }
