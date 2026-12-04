@@ -159,16 +159,18 @@ private val destinations = listOf(
     val map by viewModel.networkMap.collectAsStateWithLifecycle()
     LazyColumn(contentPadding = PaddingValues(CyberGuardSpacing.screen), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.sm)) {
         item { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }
-        item { SectionHeader("Network map") }
-        item { Text(map.explanation, color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        item { Text("BUSINESS NETWORK VIEW", color = Cyan, style = MaterialTheme.typography.labelSmall) }
+        item { SectionHeader("Recorded devices on this network") }
+        item { Text("Use this view to recognise devices CyberGuard has recorded. It is not a measured network map, a complete inventory, or proof of how devices are connected.", color = SecondaryText, style = MaterialTheme.typography.bodyMedium) }
         item { ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(CyberGuardSpacing.card), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xxs)) {
-            Text("This device", style = MaterialTheme.typography.titleSmall)
-            Text("Handset IP: " + (map.handsetIp ?: "not connected to Wi-Fi"), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
-            map.ssid?.let { Text("Wi-Fi network: " + it, color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+            Text("This phone's connection", style = MaterialTheme.typography.titleSmall)
+            Text("Network address: " + (map.handsetIp ?: "not connected to Wi-Fi"), color = Cyan, fontFamily = TechnicalFont, style = MaterialTheme.typography.bodySmall)
+            map.ssid?.let { Text("Wi-Fi name: " + it, color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
             Text("Reported gateway: " + (map.gateway ?: "unknown"), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
-            Text("Latest approved range: " + (map.latestScope ?: "no completed check yet"), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            Text("Latest approved check range: " + (map.latestScope ?: "no completed check yet"), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
         } } }
-        if (map.nodes.isEmpty()) item { EmptyState("No recorded endpoints", "Run an authorised check to add endpoints to this view.") }
+        item { Text(map.explanation, color = SecondaryText, style = MaterialTheme.typography.bodySmall) }
+        if (map.nodes.isEmpty()) item { EmptyState("No recorded devices yet", "Run an authorised check to add observed devices to this view.") }
         else item { FlowRow(horizontalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs), verticalArrangement = Arrangement.spacedBy(CyberGuardSpacing.xs)) {
             map.nodes.forEach { node ->
                 ElevatedCard(Modifier.clickable(enabled = node.assetId != null) { nav.navigate("device/" + node.assetId) }.testTag("map_node_" + node.ipAddress)) {
@@ -176,7 +178,7 @@ private val destinations = listOf(
                         Text(node.label, style = MaterialTheme.typography.titleSmall)
                         Text(node.ipAddress, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
                         Text(
-                            if (node.observedInLatestCheck) "Answered latest check" else "Not in latest check",
+                            if (node.observedInLatestCheck) "Answered the latest check" else "Did not answer the latest check",
                             color = if (node.observedInLatestCheck) Cyan else SecondaryText,
                             style = MaterialTheme.typography.labelSmall
                         )
